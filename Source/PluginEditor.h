@@ -4,7 +4,10 @@
 #include "DSP/PresetBank.h"
 #include "DSP/SetlistManager.h"
 #include <array>
+#include <functional>
 #include <initializer_list>
+#include <memory>
+#include <vector>
 #include "UI/HaloTheme.h"
 #include "UI/HaloLookAndFeel.h"
 #include "UI/MidiLearnableSlider.h"
@@ -14,6 +17,32 @@
 #if JUCE_DEBUG
  #include <melatonin_inspector/melatonin_inspector.h>
 #endif
+
+//==============================================================================
+/** WebBrowserComponent with hooks for first-paint telemetry and dev-server fallback. */
+class HaloWebView : public juce::WebBrowserComponent
+{
+public:
+    using WebBrowserComponent::WebBrowserComponent;
+
+    std::function<void (const juce::String&)> onPageLoaded;
+    std::function<bool (const juce::String&)> onLoadError;
+
+    void pageFinishedLoading (const juce::String& url) override
+    {
+        juce::WebBrowserComponent::pageFinishedLoading (url);
+        if (onPageLoaded)
+            onPageLoaded (url);
+    }
+
+    bool pageLoadHadNetworkError (const juce::String& errorInfo) override
+    {
+        // Returning false suppresses the built-in browser error page.
+        if (onLoadError && onLoadError (errorInfo))
+            return false;
+        return juce::WebBrowserComponent::pageLoadHadNetworkError (errorInfo);
+    }
+};
 
 //==============================================================================
 class PluginEditor : public juce::AudioProcessorEditor,
@@ -37,6 +66,10 @@ private:
     void showMidiLearnMenuForParam (juce::Component* target, const juce::String& paramID, const juce::String& displayName);
     void rebuildChassisCache();
     void updateSetlistDisplay();
+    juce::WebBrowserComponent::Options makeWebOptions();
+    void attachWebParameters();
+    void emitWebTelemetry();
+    void rebuildWebPresetListJson();
 
     HaloEngineAudioProcessor& audioProcessor;
     BoutiqueLookAndFeel customLookAndFeel;
@@ -58,6 +91,7 @@ private:
     // Header Navigation & Preset Bar
     juce::TextButton stageTabButton { "STAGE" };
     juce::TextButton synthTabButton { "ENGINE" };
+    juce::TextButton webTabButton   { "WEB" };
     juce::TextButton prevPresetButton { "<" };
     juce::TextButton nextPresetButton { ">" };
     juce::ComboBox   presetSelector;
@@ -84,6 +118,41 @@ private:
 
     // Shared keyboard (visible only on ENGINE tab)
     juce::MidiKeyboardComponent midiKeyboard;
+
+    //==========================================================================
+    // JUCE 9 WebView bridge. Relay names are stable web-facing IDs; each is
+    // attached below to an existing APVTS parameter. No DSP/preset IDs change.
+    juce::WebSliderRelay webDroneRelay      { "DRONE" };       // DRONE_LEVEL
+    juce::WebSliderRelay webTimbreRelay     { "TIMBRE" };      // FILTER_ENV_AMT
+    juce::WebSliderRelay webShimmerRelay    { "SHIMMER" };     // SHIMMER_AMT
+    juce::WebSliderRelay webSpaceRelay      { "SPACE" };       // AMBIENCE_MIX
+    juce::WebSliderRelay webSizeRelay       { "SIZE" };        // AMBIENCE_DECAY
+    juce::WebSliderRelay webChorusRelay     { "CHORUS" };      // SYNTH_DETUNE
+    juce::WebSliderRelay webDampRelay       { "DAMP" };        // SPACE_DAMP
+    juce::WebSliderRelay webAirRelay        { "AIR" };         // AIR_NOISE
+    juce::WebSliderRelay webMasterGainRelay { "MASTER_GAIN" }; // MASTER_VOL
+    juce::WebSliderRelay webMorphXRelay     { "MORPH_X" };
+    juce::WebSliderRelay webMorphYRelay     { "MORPH_Y" };
+    juce::WebSliderRelay webArpStrumRelay   { "ARP_STRUM_MS" };
+
+    juce::WebComboBoxRelay webArpModeRelay    { "ARP_MODE" };
+    juce::WebComboBoxRelay webArpRateRelay    { "ARP_RATE" };
+    juce::WebComboBoxRelay webArpVoicingRelay { "ARP_VOICING" };
+    juce::WebComboBoxRelay webDroneKeyRelay   { "DRONE_KEY" };
+
+    juce::WebToggleButtonRelay webDroneActiveRelay { "DRONE_ACTIVE" }; // DRONE_ON
+    juce::WebToggleButtonRelay webSwellActiveRelay { "SWELL_ACTIVE" }; // PRAYER_MACRO
+
+    bool usingDevServer = false;
+    bool webPageLoaded = false;
+    int  webTelemetryTick = 0;
+    juce::String webPresetListJson;
+
+    HaloWebView webView { makeWebOptions() };
+
+    std::vector<std::unique_ptr<juce::WebSliderParameterAttachment>> webSliderAttachments;
+    std::vector<std::unique_ptr<juce::WebComboBoxParameterAttachment>> webComboAttachments;
+    std::vector<std::unique_ptr<juce::WebToggleButtonParameterAttachment>> webToggleAttachments;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PluginEditor)
 };

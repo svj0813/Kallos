@@ -45,6 +45,16 @@ juce_add_binary_data(HaloEngineAssets
         Assets/art_velvet_sanctuary.png
 )
 
+# Embedded Vite/React WebUI. A dedicated namespace/header avoids colliding
+# with the artwork BinaryData used by the native UI.
+juce_add_binary_data(HaloWebUI
+    NAMESPACE HaloWebUIData
+    HEADER_NAME HaloWebUIData.h
+    SOURCES
+        WebUI/dist/index.html
+        WebUI/dist/assets/index.js
+)
+
 target_sources(HaloEngine
     PRIVATE
         Source/PluginProcessor.cpp
@@ -74,7 +84,7 @@ target_sources(HaloEngine
 
 target_compile_definitions(HaloEngine
     PUBLIC
-        JUCE_WEB_BROWSER=0
+        JUCE_WEB_BROWSER=1
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
 )
@@ -82,8 +92,10 @@ target_compile_definitions(HaloEngine
 target_link_libraries(HaloEngine
     PRIVATE
         HaloEngineAssets
+        HaloWebUI
         juce::juce_audio_utils
         juce::juce_dsp
+        juce::juce_gui_extra
         juce::juce_opengl
         $<$<CONFIG:Debug>:melatonin_inspector>
     PUBLIC

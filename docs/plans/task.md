@@ -32,3 +32,7 @@
 | halo-preset-add-1 | Add signature patches 13-22 with FACTORY/PRO metadata, all unlocked | done | Source/DSP/PresetBank.h; 22 named patches, 5 FACTORY + 5 PRO new-tier split |
 | halo-preset-ui-1 | Bind per-patch accent to Morph Pad tint and dynamic preset counts | done | Source/PluginEditor.cpp, Source/UI/FlexPackBrowserComponent.cpp; dynamic counts verified |
 | halo-verify-10 | Build Standalone + VST3 with -j 2 after preset expansion | done | exit 0; standalone + VST3 linked; git diff --check clean |
+| halo-webui-scaffold-1 | Scaffold Vite + React + TypeScript WebUI dashboard and bridge | active | WebUI/ |
+| halo-web-bridge-1 | Wire JUCE 9 relays, telemetry, preset events, embedded resources | active | Source/PluginEditor.h/.cpp |
+| halo-web-cmake-1 | Enable juce_gui_extra, JUCE_WEB_BROWSER=1, HaloWebUI binary data | active | CMakeLists.txt |
+| halo-web-verify-1 | Build WebUI/dist and both plugin targets with -j 2 | active | exit 0 required |
