@@ -332,7 +332,7 @@ function App()
 
       <header className="topbar">
         <div className="brand">
-          <strong>HALO</strong>
+          <strong>KALLOS</strong>
           <span>WEB STUDIO BRIDGE</span>
         </div>
         <div className="top-meta">

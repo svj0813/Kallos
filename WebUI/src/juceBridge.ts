@@ -374,7 +374,7 @@ export interface HaloTelemetry
 }
 
 const patchNames = [
-  '01 // CRYSTAL HALO',
+  '01 // CRYSTAL KALLOS',
   '02 // CATHEDRAL CHOIR',
   '03 // SUPERSAW HORIZON',
   '04 // BOWED CELLO CLOUD',
@@ -403,7 +403,7 @@ export const DEFAULT_PRESETS: PresetEntry[] = patchNames.map ((name, index) => (
   name,
   category: index < 12 ? 'FACTORY' : ([13, 15, 16, 18, 20].includes (index + 1) ? 'FACTORY' : 'PRO'),
   pack: index < 6 ? 'FACTORY' : 'PRO',
-  subtitle: 'HALO SIGNATURE PATCH',
+  subtitle: 'KALLOS SIGNATURE PATCH',
 }));
 
 let latestTelemetry: HaloTelemetry = {

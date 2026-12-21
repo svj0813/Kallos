@@ -1,4 +1,4 @@
-# HALO ENGINE
+# KALLOS ENGINE
 
 **An atmospheric cinematic wavetable & shimmer synthesizer built with JUCE 9 (C++20).**
 
@@ -42,7 +42,7 @@ Use **Ninja** with Link-Time Optimization (`LTO`) disabled for fast incremental 
     cmake --build build-release --target HaloEngine_Standalone -- -j 2
 
     # Launch Standalone
-    ./build-release/HaloEngine_artefacts/Release/Standalone/"Halo Ambient Engine"
+    ./build-release/HaloEngine_artefacts/Release/Standalone/"Kallos Ambient Engine"
 
 ---
 

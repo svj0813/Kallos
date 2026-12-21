@@ -66,7 +66,7 @@ void FlexPackBrowserComponent::paint (juce::Graphics& g)
 
         g.setFont (HaloType::sans (7.6f, true, 0.20f));
         g.setColour (HaloPalette::amberGold.withAlpha (0.92f));
-        g.drawText ("HALO  //  SCORING COLLECTION", 18, 82, 166, 12, juce::Justification::left);
+        g.drawText ("KALLOS  //  SCORING COLLECTION", 18, 82, 166, 12, juce::Justification::left);
 
         const bool hasPreset = selectedIndex >= 0 && selectedIndex < static_cast<int> (presets.size());
         const HaloPreset* active = hasPreset ? &presets[static_cast<size_t> (selectedIndex)] : nullptr;

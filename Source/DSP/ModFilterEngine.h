@@ -4,7 +4,7 @@
 #include <random>
 
 // ==============================================================================
-// HALO ENGINE - PHASE 3: MODULATION ENGINE (DUAL ADSR + DUAL LFOs) & ZDF FILTER
+// KALLOS ENGINE - PHASE 3: MODULATION ENGINE (DUAL ADSR + DUAL LFOs) & ZDF FILTER
 // ==============================================================================
 class HaloLFO
 {

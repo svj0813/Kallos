@@ -184,7 +184,7 @@ public:
                 // --------------------------------------------------------------
                 // FACTORY // Free core collection (warm, dark, loudness-matched)
                 // --------------------------------------------------------------
-                { "01 // CRYSTAL HALO", "FACTORY", "FACTORY", "FACTORY",
+                { "01 // CRYSTAL KALLOS", "FACTORY", "FACTORY", "FACTORY",
                   "WARM GLASS PAD / FDN CLOUD", "PAD, GLASS, WARM, FDN", false, juce::File(), 0xffE8A84C, {
                     { "MASTER_VOL", 0.84f },
                     { "DRONE_OCTAVE", 1.0f }, { "OSC_A_TABLE", 2.0f }, { "OSC_A_POS", 0.62f }, { "OSC_A_WARP_MODE", 1.0f }, { "OSC_A_WARP", 0.16f }, { "OSC_A_LEVEL", 0.82f },

@@ -507,7 +507,7 @@ void PluginEditor::paint (juce::Graphics& g)
 
         g.setFont (HaloType::sans (17.5f, true, 0.26f));
         g.setColour (HaloPalette::boneWhite);
-        g.drawText ("HALO", 18, 5, 140, 22, juce::Justification::left);
+        g.drawText ("KALLOS", 18, 5, 140, 22, juce::Justification::left);
 
         g.setFont (HaloType::sans (7.6f, true, 0.18f));
         g.setColour (HaloPalette::amberGold);

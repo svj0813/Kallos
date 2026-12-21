@@ -5,7 +5,7 @@
 #include <cmath>
 
 // ==============================================================================
-// HALO ENGINE - 8-CHANNEL HADAMARD FDN SHIMMER TANK (studio-grade)
+// KALLOS ENGINE - 8-CHANNEL HADAMARD FDN SHIMMER TANK (studio-grade)
 // - 8 mutually-prime modulated delay lines (Lagrange3rd), SIZE-scaled
 // - Quadrature LFO tap modulation (subtle, de-correlated)
 // - Energy-preserving 8x8 Fast Walsh-Hadamard mixing (1/sqrt(8))

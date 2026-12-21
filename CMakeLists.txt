@@ -26,9 +26,9 @@ juce_add_plugin(HaloEngine
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     COPY_PLUGIN_AFTER_BUILD FALSE
     PLUGIN_MANUFACTURER_CODE Shwr
-    PLUGIN_CODE Halo
+    PLUGIN_CODE Klls
     FORMATS VST3 Standalone
-    PRODUCT_NAME "Halo Ambient Engine"
+    PRODUCT_NAME "Kallos Ambient Engine"
 )
 
 juce_generate_juce_header(HaloEngine)
