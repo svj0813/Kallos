@@ -7,7 +7,8 @@ namespace
 {
 constexpr float kPerformanceGlideSec = 0.45f; // slow orchestral swell for drone / swell envelopes
 constexpr float kDroneBankGlideSec = 0.60f;    // smooth key / octave voice-bank crossfade
-constexpr float kPresetTransitionSec = 0.16f;  // 160 ms constant-power master duck / crossfade
+constexpr float kPresetTransitionSec = 0.34f;  // 340 ms smooth S-curve master duck / bloom
+constexpr float kPresetRampSec       = 0.68f;  // 680 ms preset parameter glide
 constexpr float kMasterHeadroomGain = 0.354813f; // -9 dB summing-bus headroom before master limiter
 constexpr std::array<const char*, 6> kVoiceMixIds {{ "VOICE_SUB", "VOICE_ROOT", "VOICE_FIFTH", "VOICE_OCT", "VOICE_NINTH", "VOICE_HIGH" }};
 // Upper partials are deliberately restrained for warm tape / felt-piano tone.
@@ -320,22 +321,22 @@ void HaloEngineAudioProcessor::prepareToPlay (double sampleRate, int samplesPerB
     // Per-sample linear ramps. Long enough that macro moves and preset loads
     // do not staircase the filter, the tank, or the drone level.
     // Preset-load glides: 150-250 ms so a full patch change blooms instead of snapping.
-    droneLevelSmoothed.reset (sampleRate, 0.20);
+    droneLevelSmoothed.reset (sampleRate, kPresetRampSec);
     droneLevelSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("DRONE_LEVEL"));
     morphXSmoothed.reset (sampleRate, 0.20);
     morphXSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("MORPH_X"));
-    morphYSmoothed.reset (sampleRate, 0.20);
+    morphYSmoothed.reset (sampleRate, kPresetRampSec);
     morphYSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("MORPH_Y"));
 
     masterVolSmoothed.reset (sampleRate, 0.18);
     masterVolSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("MASTER_VOL"));
-    wetMixSmoothed.reset (sampleRate, 0.20);
+    wetMixSmoothed.reset (sampleRate, kPresetRampSec);
     wetMixSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("AMBIENCE_MIX"));
-    shimmerSmoothed.reset (sampleRate, 0.20);
+    shimmerSmoothed.reset (sampleRate, kPresetRampSec);
     shimmerSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("SHIMMER_AMT"));
-    decaySmoothed.reset (sampleRate, 0.22);
+    decaySmoothed.reset (sampleRate, kPresetRampSec);
     decaySmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("AMBIENCE_DECAY"));
-    spaceWarpSmoothed.reset (sampleRate, 0.20);
+    spaceWarpSmoothed.reset (sampleRate, kPresetRampSec);
     spaceWarpSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("SPACE_WARP"));
     spaceModSmoothed.reset (sampleRate, 0.20);
     spaceModSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("SPACE_MOD"));
@@ -344,9 +345,9 @@ void HaloEngineAudioProcessor::prepareToPlay (double sampleRate, int samplesPerB
     airNoiseSmoothed.reset (sampleRate, 0.18);
     airNoiseSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("AIR_NOISE"));
 
-    oscAPosSmoothed.reset (sampleRate, 0.20);
+    oscAPosSmoothed.reset (sampleRate, kPresetRampSec);
     oscAPosSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("OSC_A_POS"));
-    oscBPosSmoothed.reset (sampleRate, 0.20);
+    oscBPosSmoothed.reset (sampleRate, kPresetRampSec);
     oscBPosSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("OSC_B_POS"));
     oscALevelSmoothed.reset (sampleRate, 0.16);
     oscALevelSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("OSC_A_LEVEL"));
@@ -371,7 +372,7 @@ void HaloEngineAudioProcessor::prepareToPlay (double sampleRate, int samplesPerB
     filterEnvAmtSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("FILTER_ENV_AMT"));
     for (size_t i = 0; i < numVoices; ++i)
     {
-        voiceLevelSmoothed[i].reset (sampleRate, 0.20);
+        voiceLevelSmoothed[i].reset (sampleRate, kPresetRampSec);
         voiceLevelSmoothed[i].setCurrentAndTargetValue (*apvts.getRawParameterValue (kVoiceMixIds[i]));
     }
 
@@ -515,6 +516,7 @@ void HaloEngineAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     {
         transitionTotalSamples = juce::jmax (1, static_cast<int> (currentSampleRate * kPresetTransitionSec));
         transitionSamplesRemaining = transitionTotalSamples;
+        rearmPresetSmoothers();
     }
 
     for (const auto metadata : midiMessages)
@@ -1052,16 +1054,26 @@ void HaloEngineAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         sumL = warmSaturate (sumL);
         sumR = warmSaturate (sumR);
 
-        // Constant-power preset transition envelope (fade out / fade in across 160 ms).
+        // Smooth S-curve preset transition envelope: dips to a warm 0.35 floor
+        // and blooms back to 1.0 across 340 ms.
         float transitionEnv = 1.0f;
         if (transitionSamplesRemaining > 0)
         {
             const float phase = 1.0f - static_cast<float> (transitionSamplesRemaining)
                                       / static_cast<float> (juce::jmax (1, transitionTotalSamples));
-            if (phase < 0.5f)
-                transitionEnv = std::cos (phase * juce::MathConstants<float>::pi);
+            if (phase < 0.55f)
+            {
+                const float t = phase / 0.55f;
+                const float curve = t * t * (3.0f - 2.0f * t);
+                transitionEnv = 1.0f - 0.65f * curve;
+            }
             else
-                transitionEnv = std::sin ((phase - 0.5f) * juce::MathConstants<float>::pi);
+            {
+                const float t = juce::jlimit (0.0f, 1.0f, (phase - 0.55f) / 0.45f);
+                const float curve = t * t * (3.0f - 2.0f * t);
+                const float bloom = curve * curve * (3.0f - 2.0f * curve);
+                transitionEnv = 0.35f + 0.65f * bloom;
+            }
             --transitionSamplesRemaining;
         }
 
@@ -1077,6 +1089,29 @@ void HaloEngineAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     outLevelR.store (totalNumOutputChannels > 1 ? buffer.getRMSLevel (1, 0, numSamples)
                                                 : outLevelL.load (std::memory_order_relaxed), std::memory_order_relaxed);
     duckMeter.store (juce::jlimit (0.0f, 1.0f, inputEnvelope * autoDuck * 3.5f), std::memory_order_relaxed);
+}
+
+void HaloEngineAudioProcessor::rearmPresetSmoothers() noexcept
+{
+    auto rearm = [this] (juce::SmoothedValue<float>& sv) noexcept
+    {
+        const float current = sv.getCurrentValue();
+        sv.reset (currentSampleRate, kPresetRampSec);
+        sv.setCurrentAndTargetValue (current);
+    };
+
+    // Cutoff (MORPH_Y), oscillator positions, shimmer, space mix, space size,
+    // drone level, and harmonic mixer levels glide across the preset change.
+    rearm (morphYSmoothed);
+    rearm (oscAPosSmoothed);
+    rearm (oscBPosSmoothed);
+    rearm (shimmerSmoothed);
+    rearm (wetMixSmoothed);
+    rearm (decaySmoothed);
+    rearm (spaceWarpSmoothed);
+    rearm (droneLevelSmoothed);
+    for (size_t i = 0; i < numVoices; ++i)
+        rearm (voiceLevelSmoothed[i]);
 }
 
 bool HaloEngineAudioProcessor::hasEditor() const { return true; }

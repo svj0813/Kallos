@@ -129,7 +129,7 @@ namespace HaloType
 
     inline juce::Font silkscreen (float height = 10.0f)
     {
-        return sans (height, true, 0.14f);
+        return sans (height, true, 0.09f);
     }
 }
 
@@ -1624,6 +1624,7 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void parentHierarchyChanged() override;
 
 private:
     void timerCallback() override;
@@ -1652,6 +1653,7 @@ private:
     juce::ComboBox   presetSelector;
     juce::TextButton initPresetButton { "INIT" };
     juce::TextButton savePresetButton { "SAVE" };
+    juce::TextButton audioMidiButton { "AUDIO / MIDI" };
     MidiLearnableSlider masterVolSlider;
     juce::Label         masterVolLabel;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> masterVolAtt;

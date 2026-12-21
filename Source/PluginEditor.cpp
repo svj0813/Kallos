@@ -1,5 +1,9 @@
 #include "PluginEditor.h"
 
+#if JUCE_MODULE_AVAILABLE_juce_audio_plugin_client
+ #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
+#endif
+
 PluginEditor::PluginEditor (HaloEngineAudioProcessor& p)
     : AudioProcessorEditor (&p),
       audioProcessor (p),
@@ -38,6 +42,22 @@ PluginEditor::PluginEditor (HaloEngineAudioProcessor& p)
 
     initPresetButton.setColour (juce::TextButton::textColourOffId, HaloPalette::mutedText);
     savePresetButton.setColour (juce::TextButton::textColourOffId, HaloPalette::amberGold);
+
+    audioMidiButton.getProperties().set ("haloStyle", "mini");
+    audioMidiButton.setColour (juce::TextButton::textColourOffId, HaloPalette::amberGold);
+    audioMidiButton.setTooltip ("Audio & MIDI Settings");
+    audioMidiButton.onClick = [this]
+    {
+       #if JUCE_MODULE_AVAILABLE_juce_audio_plugin_client
+        if (auto* holder = juce::StandalonePluginHolder::getInstance())
+            holder->showAudioSettingsDialog();
+       #endif
+        juce::ignoreUnused (this);
+    };
+    if (juce::JUCEApplicationBase::isStandaloneApp())
+        addAndMakeVisible (audioMidiButton);
+    else
+        audioMidiButton.setVisible (false);
 
     refreshPresetList (0);
     presetSelector.onChange = [this]
@@ -665,7 +685,7 @@ void PluginEditor::paint (juce::Graphics& g)
 
     // Brushed-metal rack LCD bezel around preset selector bar
     {
-        auto rack = juce::Rectangle<float> (354.0f, 5.0f, 284.0f, 38.0f);
+        auto rack = juce::Rectangle<float> (354.0f, 5.0f, 264.0f, 38.0f);
         g.setColour (juce::Colours::black.withAlpha (0.42f));
         g.fillRoundedRectangle (rack.translated (2.0f, 3.6f), 4.5f);
 
@@ -688,16 +708,16 @@ void PluginEditor::paint (juce::Graphics& g)
         float lvlL = juce::jlimit (0.0f, 1.0f, audioProcessor.outLevelL.load (std::memory_order_relaxed) * 2.4f);
         float lvlR = juce::jlimit (0.0f, 1.0f, audioProcessor.outLevelR.load (std::memory_order_relaxed) * 2.4f);
 
-        auto meterWell = juce::Rectangle<float> (W - 130.0f, 11.0f, 122.0f, 26.0f);
+        auto meterWell = juce::Rectangle<float> (W - 108.0f, 11.0f, 100.0f, 26.0f);
         HaloUi::drawOledWell (g, meterWell, 2.5f);
 
-        const float meterX = W - 116.0f;
-        const float meterW = 102.0f;
+        const float meterX = W - 94.0f;
+        const float meterW = 76.0f;
 
         g.setFont (HaloType::mono (6.6f, true));
         g.setColour (HaloPalette::dimText);
-        g.drawText ("L", static_cast<int> (W - 126.0f), 14, 8, 10, juce::Justification::centred);
-        g.drawText ("R", static_cast<int> (W - 126.0f), 23, 8, 10, juce::Justification::centred);
+        g.drawText ("L", static_cast<int> (W - 104.0f), 14, 8, 10, juce::Justification::centred);
+        g.drawText ("R", static_cast<int> (W - 104.0f), 23, 8, 10, juce::Justification::centred);
 
         g.setColour (juce::Colour (0xff030405));
         g.fillRoundedRectangle (meterX, 17.0f, meterW, 4.0f, 1.0f);
@@ -869,6 +889,20 @@ void PluginEditor::paint (juce::Graphics& g)
     }
 }
 
+void PluginEditor::parentHierarchyChanged()
+{
+    juce::AudioProcessorEditor::parentHierarchyChanged();
+
+    if (juce::JUCEApplicationBase::isStandaloneApp())
+    {
+        if (auto* window = dynamic_cast<juce::DocumentWindow*> (getTopLevelComponent()))
+        {
+            setSize (960, 620);
+            window->centreWithSize (getWidth(), getHeight() + 28);
+        }
+    }
+}
+
 void PluginEditor::resized()
 {
     rebuildChassisCache();
@@ -878,13 +912,14 @@ void PluginEditor::resized()
     synthTabButton.setBounds   (278, 10, 66, 28);
 
     prevPresetButton.setBounds (362, 10, 22, 28);
-    presetSelector.setBounds   (386, 10, 220, 28);
-    nextPresetButton.setBounds (608, 10, 22, 28);
-    initPresetButton.setBounds (638, 10, 44, 28);
-    savePresetButton.setBounds (686, 10, 46, 28);
+    presetSelector.setBounds   (386, 10, 200, 28);
+    nextPresetButton.setBounds (590, 10, 22, 28);
+    initPresetButton.setBounds (620, 10, 44, 28);
+    savePresetButton.setBounds (666, 10, 46, 28);
 
-    masterVolLabel.setBounds   (744, 2,  58, 10);
-    masterVolSlider.setBounds  (755, 12, 36, 34);
+    masterVolLabel.setBounds   (716, 2,  50, 10);
+    masterVolSlider.setBounds  (723, 12, 36, 34);
+    audioMidiButton.setBounds  (766, 10, 78, 28);
 
     auto placeKnob = [] (juce::Slider& s, juce::Label& l, int x, int y, int w, int h)
     {
@@ -964,10 +999,16 @@ void PluginEditor::resized()
     oscBTableBox.setBounds (498, 86,  194, 22);
     oscBPreview.setBounds  (498, 114, 194, 94);
 
-    placeKnob (oscBPosSlider,   oscBPosLabel,   698, 96, 60, 74);
-    placeKnob (oscBOctSlider,   oscBOctLabel,   759, 96, 60, 74);
-    placeKnob (oscBLevelSlider, oscBLevelLabel, 820, 96, 60, 74);
-    placeKnob (airNoiseSlider,  airNoiseLabel,  881, 96, 60, 74);
+    auto placeWideLabelKnob = [] (juce::Slider& s, juce::Label& l, int centerX, int y, int w, int h, int labelW)
+    {
+        l.setBounds (centerX - labelW / 2, y, labelW, 13);
+        s.setBounds (centerX - w / 2, y + 13, w, h);
+    };
+
+    placeWideLabelKnob (oscBPosSlider,   oscBPosLabel,   726, 96, 58, 74, 74);
+    placeWideLabelKnob (oscBOctSlider,   oscBOctLabel,   786, 96, 58, 74, 74);
+    placeWideLabelKnob (oscBLevelSlider, oscBLevelLabel, 846, 96, 58, 74, 74);
+    placeWideLabelKnob (airNoiseSlider,  airNoiseLabel,  906, 96, 58, 74, 74);
 
     // Row 2 (y = 228..354)
     filterModeBox.setBounds (28, 260, 160, 24);
@@ -975,13 +1016,13 @@ void PluginEditor::resized()
     placeKnob (filterEnvSlider, filterEnvLabel, 290, 256, 86, 78);
     placeKnob (driveSlider,     driveLabel,     380, 256, 86, 78);
 
-    lfo1ShapeBox.setBounds (498, 260, 102, 24);
-    placeKnob (lfo1RateSlider, lfo1RateLabel, 604, 256, 56, 72);
-    placeKnob (lfo1WtSlider,   lfo1WtLabel,   662, 256, 56, 72);
+    lfo1ShapeBox.setBounds (498, 260, 78, 24);
+    placeWideLabelKnob (lfo1RateSlider, lfo1RateLabel, 610, 256, 58, 72, 74);
+    placeWideLabelKnob (lfo1WtSlider,   lfo1WtLabel,   678, 256, 58, 72, 74);
 
-    lfo2ShapeBox.setBounds (724, 260, 102, 24);
-    placeKnob (lfo2RateSlider, lfo2RateLabel, 830, 256, 54, 72);
-    placeKnob (lfo2CutSlider,  lfo2CutLabel,  886, 256, 54, 72);
+    lfo2ShapeBox.setBounds (716, 260, 78, 24);
+    placeWideLabelKnob (lfo2RateSlider, lfo2RateLabel, 828, 256, 58, 72, 74);
+    placeWideLabelKnob (lfo2CutSlider,  lfo2CutLabel,  896, 256, 58, 72, 74);
 
     // Row 3 (y = 364..502)
     for (size_t i = 0; i < 6; ++i)

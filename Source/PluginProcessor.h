@@ -38,7 +38,7 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     // Called from the editor (and internal state restore) to request a click-free
-    // constant-power master transition fade of 120-180 ms.
+    // master transition dip of 340 ms.
     void triggerPresetTransition() noexcept
     {
         presetTransitionRequested.store (true, std::memory_order_release);
@@ -192,6 +192,10 @@ private:
     juce::SmoothedValue<float> oscAWarpSmoothed;
     juce::SmoothedValue<float> filterEnvAmtSmoothed;
     std::array<juce::SmoothedValue<float>, numVoices> voiceLevelSmoothed;
+
+    // Re-arms the preset-facing parameter ramps to the longer 380 ms glide without
+    // disturbing their current values. Real-time safe: no allocation or locking.
+    void rearmPresetSmoothers() noexcept;
 
     float modWheelTarget = 0.0f;
     float expressionTarget = 1.0f;
