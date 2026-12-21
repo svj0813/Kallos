@@ -1,7 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "../DSP/WavetableOsc.h"
-#include "HaloTheme.h"
+#include "KallosTheme.h"
 
 //==============================================================================
 class WavetablePreviewComponent : public juce::Component

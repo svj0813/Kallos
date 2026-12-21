@@ -1,6 +1,6 @@
 #include "StageView.h"
 
-StageView::StageView (HaloEngineAudioProcessor& proc, HaloSetlistManager& setlistMgr)
+StageView::StageView (KallosAudioProcessor& proc, HaloSetlistManager& setlistMgr)
     : audioProcessor (proc),
       setlistManager (setlistMgr),
       morphPad (proc)

@@ -18,7 +18,7 @@ public:
 
     static juce::File getSetlistFile()
     {
-        auto dir = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("HaloEngine");
+        auto dir = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Kallos");
         dir.createDirectory();
         return dir.getChildFile ("LiveSetlist.json");
     }

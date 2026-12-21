@@ -169,7 +169,7 @@ public:
     static juce::File getPresetsRootDir()
     {
         auto dir = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-                       .getChildFile ("HaloEngine").getChildFile ("Presets");
+                       .getChildFile ("Kallos").getChildFile ("Presets");
         dir.getChildFile ("Factory").createDirectory();
         dir.getChildFile ("User").createDirectory();
         return dir;

@@ -1,7 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "../PluginProcessor.h"
-#include "HaloTheme.h"
+#include "KallosTheme.h"
 #include "WavetablePreviewComponent.h"
 #include <array>
 #include <initializer_list>
@@ -10,7 +10,7 @@
 class EngineView : public juce::Component
 {
 public:
-    explicit EngineView (HaloEngineAudioProcessor& proc);
+    explicit EngineView (KallosAudioProcessor& proc);
 
     void resized() override;
     void paint (juce::Graphics& g) override;
@@ -18,7 +18,7 @@ public:
     void tickPreviews();
 
 private:
-    HaloEngineAudioProcessor& audioProcessor;
+    KallosAudioProcessor& audioProcessor;
 
     WavetablePreviewComponent oscAPreview;
     WavetablePreviewComponent oscBPreview;

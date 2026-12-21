@@ -1,10 +1,13 @@
 #include "PluginEditor.h"
+#if __has_include(<BinaryData.h>)
+ #include <BinaryData.h>
+#endif
 
 #if JUCE_MODULE_AVAILABLE_juce_audio_plugin_client
  #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
 #endif
 
-PluginEditor::PluginEditor (HaloEngineAudioProcessor& p)
+PluginEditor::PluginEditor (KallosAudioProcessor& p)
     : AudioProcessorEditor (&p),
       audioProcessor (p),
       stageView (p, setlistManager),
@@ -39,8 +42,13 @@ PluginEditor::PluginEditor (HaloEngineAudioProcessor& p)
         btn->setClickingTogglesState (false);
         addAndMakeVisible (btn);
     }
+    webTabButton.getProperties().set ("haloStyle", "tab");
+    webTabButton.setClickingTogglesState (false);
+    addAndMakeVisible (webTabButton);
+
     stageTabButton.onClick = [this] { setActiveTab (0); };
     synthTabButton.onClick = [this] { setActiveTab (1); };
+    webTabButton.onClick   = [this] { setActiveTab (2); };
 
     prevPresetButton.getProperties().set ("haloStyle", "step");
     nextPresetButton.getProperties().set ("haloStyle", "step");
@@ -208,6 +216,26 @@ PluginEditor::PluginEditor (HaloEngineAudioProcessor& p)
     };
     savePresetButton.onClick = [this] { triggerSavePresetDialog(); };
 
+    attachWebParameters();
+    rebuildWebPresetListJson();
+    addChildComponent (webView);
+
+    webView.onPageLoaded = [this] (const juce::String&)
+    {
+        webPageLoaded = true;
+        emitWebTelemetry();
+    };
+
+    if (juce::SystemStats::getEnvironmentVariable ("HALO_DEV_UI", {}).isNotEmpty())
+    {
+        usingDevServer = true;
+        webView.goToURL ("http://localhost:5173");
+    }
+    else
+    {
+        webView.goToURL (juce::WebBrowserComponent::getResourceProviderRoot());
+    }
+
     loadPresetIndex (0);
     setActiveTab (0);
     startTimerHz (60);
@@ -343,15 +371,19 @@ void PluginEditor::setActiveTab (int tabIndex)
 
     stageTabButton.getProperties().set ("active", currentTab == 0);
     synthTabButton.getProperties().set ("active", currentTab == 1);
+    webTabButton.getProperties().set   ("active", currentTab == 2);
     stageTabButton.repaint();
     synthTabButton.repaint();
+    webTabButton.repaint();
 
     const bool isStage = (currentTab == 0);
     const bool isSynth = (currentTab == 1);
+    const bool isWeb   = (currentTab == 2);
 
     stageView.setVisible (isStage);
     engineView.setVisible (isSynth);
     midiKeyboard.setVisible (isSynth);
+    webView.setVisible (isWeb);
 
     resized();
     repaint();
@@ -401,10 +433,13 @@ void PluginEditor::timerCallback()
         float expr = audioProcessor.liveExpression.load (std::memory_order_relaxed);
         stageView.tick (rms, modW, expr);
     }
-    else
+    else if (currentTab == 1)
     {
         engineView.tickPreviews();
     }
+
+    if (webPageLoaded && (++webTelemetryTick % 2 == 0))
+        emitWebTelemetry();
 
     repaint();
 }
@@ -584,8 +619,9 @@ void PluginEditor::resized()
     rebuildChassisCache();
 
     // Top Header Controls (y = 0..48)
-    stageTabButton.setBounds   (212, 10, 62, 28);
-    synthTabButton.setBounds   (278, 10, 66, 28);
+    stageTabButton.setBounds   (204, 10, 52, 28);
+    synthTabButton.setBounds   (259, 10, 56, 28);
+    webTabButton.setBounds     (318, 10, 34, 28);
 
     prevPresetButton.setBounds (362, 10, 22, 28);
     presetSelector.setBounds   (386, 10, 200, 28);
@@ -606,6 +642,7 @@ void PluginEditor::resized()
     // Tab views occupy the content area below header.
     stageView.setBounds (16, 58, getWidth() - 32, getHeight() - 68);
     engineView.setBounds (16, 58, getWidth() - 32, getHeight() - 68);
+    webView.setBounds (0, 48, getWidth(), getHeight() - 48);
 
     // Ensure shared controls render above tab views.
     for (int i = 0; i < 12; ++i)
@@ -647,4 +684,173 @@ void PluginEditor::resized()
 
     // MIDI Keyboard along bottom of Engine view (y = 544..610)
     midiKeyboard.setBounds (16, 544, getWidth() - 32, 66);
+}
+
+//==============================================================================
+juce::WebBrowserComponent::Options PluginEditor::makeWebOptions()
+{
+    auto getMimeType = [] (const juce::String& path) -> juce::String
+    {
+        if (path.endsWithIgnoreCase (".html")) return "text/html";
+        if (path.endsWithIgnoreCase (".js"))   return "application/javascript";
+        if (path.endsWithIgnoreCase (".css"))  return "text/css";
+        if (path.endsWithIgnoreCase (".svg"))  return "image/svg+xml";
+        if (path.endsWithIgnoreCase (".png"))  return "image/png";
+        if (path.endsWithIgnoreCase (".json")) return "application/json";
+        if (path.endsWithIgnoreCase (".woff2")) return "font/woff2";
+        return "application/octet-stream";
+    };
+
+    auto options = juce::WebBrowserComponent::Options{}
+        .withBackend (juce::WebBrowserComponent::Options::Backend::webview2)
+        .withNativeIntegrationEnabled()
+        .withOptionsFrom (webDroneRelay)
+        .withOptionsFrom (webTimbreRelay)
+        .withOptionsFrom (webShimmerRelay)
+        .withOptionsFrom (webSpaceRelay)
+        .withOptionsFrom (webSizeRelay)
+        .withOptionsFrom (webChorusRelay)
+        .withOptionsFrom (webDampRelay)
+        .withOptionsFrom (webAirRelay)
+        .withOptionsFrom (webMasterGainRelay)
+        .withOptionsFrom (webMorphXRelay)
+        .withOptionsFrom (webMorphYRelay)
+        .withOptionsFrom (webArpStrumRelay)
+        .withOptionsFrom (webArpModeRelay)
+        .withOptionsFrom (webArpRateRelay)
+        .withOptionsFrom (webArpVoicingRelay)
+        .withOptionsFrom (webDroneKeyRelay)
+        .withOptionsFrom (webDroneActiveRelay)
+        .withOptionsFrom (webSwellActiveRelay)
+        .withNativeFunction ("selectPreset", [this] (const juce::Array<juce::var>& args,
+                                                     juce::WebBrowserComponent::NativeFunctionCompletion completion)
+        {
+            if (! args.isEmpty())
+            {
+                const int idx = static_cast<int> (args[0]);
+                juce::MessageManager::callAsync ([this, idx] { loadPresetIndex (idx); });
+            }
+            completion ({});
+        })
+        .withNativeFunction ("initPreset", [this] (const juce::Array<juce::var>&,
+                                                   juce::WebBrowserComponent::NativeFunctionCompletion completion)
+        {
+            juce::MessageManager::callAsync ([this]
+            {
+                HaloPresetBank::loadInitSawPatch (audioProcessor.apvts);
+                audioProcessor.triggerPresetTransition();
+                repaint();
+            });
+            completion ({});
+        })
+        .withResourceProvider ([getMimeType] (const juce::String& url)
+            -> std::optional<juce::WebBrowserComponent::Resource>
+        {
+            juce::String clean = url.upToFirstOccurrenceOf ("?", false, false)
+                                    .upToFirstOccurrenceOf ("#", false, false);
+            if (clean == "/" || clean.isEmpty())
+                clean = "/index.html";
+            if (clean.startsWith ("/"))
+                clean = clean.substring (1);
+
+            const auto webDist = juce::File::getSpecialLocation (juce::File::currentExecutableFile)
+                                     .getParentDirectory()
+                                     .getParentDirectory()
+                                     .getParentDirectory()
+                                     .getParentDirectory()
+                                     .getChildFile ("WebUI/dist")
+                                     .getChildFile (clean);
+            if (webDist.existsAsFile())
+            {
+                juce::MemoryBlock mb;
+                if (webDist.loadFileAsData (mb))
+                {
+                    std::vector<std::byte> bytes (mb.getSize());
+                    std::memcpy (bytes.data(), mb.getData(), mb.getSize());
+                    return juce::WebBrowserComponent::Resource { std::move (bytes), getMimeType (clean) };
+                }
+            }
+
+            const auto html = juce::String (
+                "<!doctype html><html><body style=\"background:#101113;color:#E8A84C;font-family:sans-serif;"
+                "display:flex;align-items:center;justify-content:center;height:100vh;margin:0\">"
+                "<div><h2>KALLOS AMBIENT ENGINE</h2><p>WebUI bridge ready — build WebUI/dist or run Figma Pass 8.</p></div>"
+                "</body></html>");
+            std::vector<std::byte> fallback (html.getNumBytesAsUTF8());
+            std::memcpy (fallback.data(), html.toRawUTF8(), fallback.size());
+            return juce::WebBrowserComponent::Resource { std::move (fallback), "text/html" };
+        });
+
+    return options;
+}
+
+void PluginEditor::attachWebParameters()
+{
+    auto addSlider = [this] (const char* paramID, juce::WebSliderRelay& relay)
+    {
+        if (auto* param = audioProcessor.apvts.getParameter (paramID))
+            webSliderAttachments.push_back (
+                std::make_unique<juce::WebSliderParameterAttachment> (*param, relay, nullptr));
+    };
+
+    auto addCombo = [this] (const char* paramID, juce::WebComboBoxRelay& relay)
+    {
+        if (auto* param = audioProcessor.apvts.getParameter (paramID))
+            webComboAttachments.push_back (
+                std::make_unique<juce::WebComboBoxParameterAttachment> (*param, relay, nullptr));
+    };
+
+    auto addToggle = [this] (const char* paramID, juce::WebToggleButtonRelay& relay)
+    {
+        if (auto* param = audioProcessor.apvts.getParameter (paramID))
+            webToggleAttachments.push_back (
+                std::make_unique<juce::WebToggleButtonParameterAttachment> (*param, relay, nullptr));
+    };
+
+    addSlider ("DRONE_LEVEL",    webDroneRelay);
+    addSlider ("FILTER_ENV_AMT", webTimbreRelay);
+    addSlider ("SHIMMER_AMT",    webShimmerRelay);
+    addSlider ("AMBIENCE_MIX",   webSpaceRelay);
+    addSlider ("AMBIENCE_DECAY", webSizeRelay);
+    addSlider ("SYNTH_DETUNE",   webChorusRelay);
+    addSlider ("SPACE_DAMP",     webDampRelay);
+    addSlider ("AIR_NOISE",      webAirRelay);
+    addSlider ("MASTER_VOL",     webMasterGainRelay);
+    addSlider ("MORPH_X",        webMorphXRelay);
+    addSlider ("MORPH_Y",        webMorphYRelay);
+    addSlider ("ARP_STRUM_MS",   webArpStrumRelay);
+
+    addCombo ("ARP_MODE",    webArpModeRelay);
+    addCombo ("ARP_RATE",    webArpRateRelay);
+    addCombo ("ARP_VOICING", webArpVoicingRelay);
+    addCombo ("DRONE_KEY",   webDroneKeyRelay);
+
+    addToggle ("DRONE_ON",     webDroneActiveRelay);
+    addToggle ("PRAYER_MACRO", webSwellActiveRelay);
+}
+
+void PluginEditor::rebuildWebPresetListJson()
+{
+    juce::Array<juce::var> list;
+    const auto all = HaloPresetBank::getAllPresets();
+    for (int i = 0; i < static_cast<int> (all.size()); ++i)
+    {
+        auto* obj = new juce::DynamicObject();
+        obj->setProperty ("index", i);
+        obj->setProperty ("name", all[static_cast<size_t> (i)].name);
+        obj->setProperty ("category", all[static_cast<size_t> (i)].category);
+        list.add (juce::var (obj));
+    }
+    webPresetListJson = juce::JSON::toString (juce::var (list), true);
+}
+
+void PluginEditor::emitWebTelemetry()
+{
+    auto* payload = new juce::DynamicObject();
+    payload->setProperty ("outputRmsL", audioProcessor.outLevelL.load (std::memory_order_relaxed));
+    payload->setProperty ("outputRmsR", audioProcessor.outLevelR.load (std::memory_order_relaxed));
+    payload->setProperty ("activeVoices", audioProcessor.activeVoices.load (std::memory_order_relaxed));
+    payload->setProperty ("presetIndex", currentPresetIdx);
+    payload->setProperty ("presetsJson", webPresetListJson);
+    webView.emitEventIfBrowserIsVisible ("telemetry", juce::var (payload));
 }

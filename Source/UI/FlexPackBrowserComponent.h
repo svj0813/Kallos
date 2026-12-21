@@ -2,7 +2,7 @@
 #include <JuceHeader.h>
 #include <BinaryData.h>
 #include "../DSP/PresetBank.h"
-#include "HaloTheme.h"
+#include "KallosTheme.h"
 #include <array>
 #include <vector>
 

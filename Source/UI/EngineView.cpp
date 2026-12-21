@@ -1,6 +1,6 @@
 #include "EngineView.h"
 
-EngineView::EngineView (HaloEngineAudioProcessor& proc)
+EngineView::EngineView (KallosAudioProcessor& proc)
     : audioProcessor (proc),
       oscAPreview (proc.wavetableBank, HaloPalette::boneWhite),
       oscBPreview (proc.wavetableBank, HaloPalette::amberGold)
@@ -274,9 +274,9 @@ void EngineView::paint (juce::Graphics& g)
         const float midY = scopeWell.getCentreY();
         const float ampY = scopeWell.getHeight() * 0.34f;
         const float startX = scopeWell.getX() + 6.0f;
-        const float stepX = (scopeWell.getWidth() - 12.0f) / static_cast<float> (HaloEngineAudioProcessor::scopeSize - 1);
+        const float stepX = (scopeWell.getWidth() - 12.0f) / static_cast<float> (KallosAudioProcessor::scopeSize - 1);
 
-        for (int i = 0; i < HaloEngineAudioProcessor::scopeSize; ++i)
+        for (int i = 0; i < KallosAudioProcessor::scopeSize; ++i)
         {
             float sample = audioProcessor.scopeSamples[static_cast<size_t> (i)].load (std::memory_order_relaxed);
             float px = startX + static_cast<float> (i) * stepX;

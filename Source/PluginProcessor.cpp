@@ -78,7 +78,7 @@ inline float softKneeSafetyLimit (float x) noexcept
 }
 }
 
-HaloEngineAudioProcessor::HaloEngineAudioProcessor()
+KallosAudioProcessor::KallosAudioProcessor()
     : AudioProcessor (BusesProperties()
                         .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
                         .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
@@ -121,12 +121,12 @@ HaloEngineAudioProcessor::HaloEngineAudioProcessor()
     startTimerHz (60);
 }
 
-HaloEngineAudioProcessor::~HaloEngineAudioProcessor()
+KallosAudioProcessor::~KallosAudioProcessor()
 {
     stopTimer();
 }
 
-int HaloEngineAudioProcessor::getLearnableParamIndex (const juce::String& paramID) noexcept
+int KallosAudioProcessor::getLearnableParamIndex (const juce::String& paramID) noexcept
 {
     for (int i = 0; i < numLearnableParams; ++i)
         if (paramID == learnableParamIds[static_cast<size_t> (i)])
@@ -134,19 +134,19 @@ int HaloEngineAudioProcessor::getLearnableParamIndex (const juce::String& paramI
     return -1;
 }
 
-void HaloEngineAudioProcessor::startMidiLearn (const juce::String& paramID)
+void KallosAudioProcessor::startMidiLearn (const juce::String& paramID)
 {
     int idx = getLearnableParamIndex (paramID);
     if (idx >= 0)
         learningParamIndex.store (idx, std::memory_order_release);
 }
 
-void HaloEngineAudioProcessor::cancelMidiLearn()
+void KallosAudioProcessor::cancelMidiLearn()
 {
     learningParamIndex.store (-1, std::memory_order_release);
 }
 
-void HaloEngineAudioProcessor::clearMidiCC (const juce::String& paramID)
+void KallosAudioProcessor::clearMidiCC (const juce::String& paramID)
 {
     int idx = getLearnableParamIndex (paramID);
     if (idx >= 0)
@@ -158,7 +158,7 @@ void HaloEngineAudioProcessor::clearMidiCC (const juce::String& paramID)
     }
 }
 
-int HaloEngineAudioProcessor::getMidiCCForParam (const juce::String& paramID) const
+int KallosAudioProcessor::getMidiCCForParam (const juce::String& paramID) const
 {
     int idx = getLearnableParamIndex (paramID);
     if (idx >= 0)
@@ -166,18 +166,18 @@ int HaloEngineAudioProcessor::getMidiCCForParam (const juce::String& paramID) co
     return -1;
 }
 
-bool HaloEngineAudioProcessor::isLearningParam (const juce::String& paramID) const
+bool KallosAudioProcessor::isLearningParam (const juce::String& paramID) const
 {
     int idx = getLearnableParamIndex (paramID);
     return idx >= 0 && learningParamIndex.load (std::memory_order_acquire) == idx;
 }
 
-bool HaloEngineAudioProcessor::isAnyMidiLearnActive() const
+bool KallosAudioProcessor::isAnyMidiLearnActive() const
 {
     return learningParamIndex.load (std::memory_order_acquire) >= 0;
 }
 
-void HaloEngineAudioProcessor::timerCallback()
+void KallosAudioProcessor::timerCallback()
 {
     for (size_t i = 0; i < static_cast<size_t> (numLearnableParams); ++i)
     {
@@ -190,7 +190,7 @@ void HaloEngineAudioProcessor::timerCallback()
     }
 }
 
-juce::AudioProcessorValueTreeState::ParameterLayout HaloEngineAudioProcessor::createParameterLayout()
+juce::AudioProcessorValueTreeState::ParameterLayout KallosAudioProcessor::createParameterLayout()
 {
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> params;
     params.push_back (std::make_unique<juce::AudioParameterFloat> ("MASTER_VOL", "Master Volume", 0.0f, 1.5f, 0.85f));
@@ -282,19 +282,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout HaloEngineAudioProcessor::cr
     return { params.begin(), params.end() };
 }
 
-const juce::String HaloEngineAudioProcessor::getName() const { return JucePlugin_Name; }
-bool HaloEngineAudioProcessor::acceptsMidi() const { return true; }
-bool HaloEngineAudioProcessor::producesMidi() const { return false; }
-bool HaloEngineAudioProcessor::isMidiEffect() const { return false; }
-double HaloEngineAudioProcessor::getTailLengthSeconds() const { return 6.0; }
+const juce::String KallosAudioProcessor::getName() const { return JucePlugin_Name; }
+bool KallosAudioProcessor::acceptsMidi() const { return true; }
+bool KallosAudioProcessor::producesMidi() const { return false; }
+bool KallosAudioProcessor::isMidiEffect() const { return false; }
+double KallosAudioProcessor::getTailLengthSeconds() const { return 6.0; }
 
-int HaloEngineAudioProcessor::getNumPrograms() { return 1; }
-int HaloEngineAudioProcessor::getCurrentProgram() { return 0; }
-void HaloEngineAudioProcessor::setCurrentProgram (int) {}
-const juce::String HaloEngineAudioProcessor::getProgramName (int) { return {}; }
-void HaloEngineAudioProcessor::changeProgramName (int, const juce::String&) {}
+int KallosAudioProcessor::getNumPrograms() { return 1; }
+int KallosAudioProcessor::getCurrentProgram() { return 0; }
+void KallosAudioProcessor::setCurrentProgram (int) {}
+const juce::String KallosAudioProcessor::getProgramName (int) { return {}; }
+void KallosAudioProcessor::changeProgramName (int, const juce::String&) {}
 
-void HaloEngineAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
+void KallosAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     currentSampleRate = sampleRate;
 
@@ -414,9 +414,9 @@ void HaloEngineAudioProcessor::prepareToPlay (double sampleRate, int samplesPerB
     lastKeyIndex = initialKey + initialOct * 12;
 }
 
-void HaloEngineAudioProcessor::releaseResources() {}
+void KallosAudioProcessor::releaseResources() {}
 
-bool HaloEngineAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+bool KallosAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     if (layouts.getMainOutputChannelSet() != juce::AudioChannelSet::mono()
      && layouts.getMainOutputChannelSet() != juce::AudioChannelSet::stereo())
@@ -425,7 +425,7 @@ bool HaloEngineAudioProcessor::isBusesLayoutSupported (const BusesLayout& layout
     return true;
 }
 
-void HaloEngineAudioProcessor::updateDroneFrequencies (int keyIndex, bool snapImmediately)
+void KallosAudioProcessor::updateDroneFrequencies (int keyIndex, bool snapImmediately)
 {
     int octShift = static_cast<int> (*apvts.getRawParameterValue ("DRONE_OCTAVE"));
     static constexpr double baseRoots[3] { 36.0, 48.0, 60.0 }; // C2 (LOW), C3 (MID), C4 (HIGH)
@@ -476,7 +476,7 @@ void HaloEngineAudioProcessor::updateDroneFrequencies (int keyIndex, bool snapIm
     droneBanks[activeDroneBank].targetEnv = 1.0f;
 }
 
-void HaloEngineAudioProcessor::analyzeIncomingPitch()
+void KallosAudioProcessor::analyzeIncomingPitch()
 {
     const int N = static_cast<int> (detectBuffer.size());
     float energy = 0.0f;
@@ -526,7 +526,7 @@ void HaloEngineAudioProcessor::analyzeIncomingPitch()
     }
 }
 
-void HaloEngineAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
+void KallosAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
 {
     juce::ScopedNoDenormals noDenormals;
     auto totalNumInputChannels  = getTotalNumInputChannels();
@@ -1174,7 +1174,7 @@ void HaloEngineAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     }
 }
 
-void HaloEngineAudioProcessor::rearmPresetSmoothers() noexcept
+void KallosAudioProcessor::rearmPresetSmoothers() noexcept
 {
     auto rearm = [this] (juce::SmoothedValue<float>& sv) noexcept
     {
@@ -1197,14 +1197,14 @@ void HaloEngineAudioProcessor::rearmPresetSmoothers() noexcept
         rearm (voiceLevelSmoothed[i]);
 }
 
-bool HaloEngineAudioProcessor::hasEditor() const { return true; }
+bool KallosAudioProcessor::hasEditor() const { return true; }
 
-juce::AudioProcessorEditor* HaloEngineAudioProcessor::createEditor()
+juce::AudioProcessorEditor* KallosAudioProcessor::createEditor()
 {
     return new PluginEditor (*this);
 }
 
-void HaloEngineAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
+void KallosAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     // copyState() snapshots the complete APVTS tree: every continuous and
     // discrete control, including ARP_MODE/RATE/VOICING/STRUM_MS, DRONE_KEY,
@@ -1226,7 +1226,7 @@ void HaloEngineAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     }
 }
 
-void HaloEngineAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+void KallosAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     std::unique_ptr<juce::XmlElement> xmlState (getXmlFromBinary (data, sizeInBytes));
     if (xmlState != nullptr && xmlState->hasTagName (apvts.state.getType()))
@@ -1262,5 +1262,5 @@ void HaloEngineAudioProcessor::setStateInformation (const void* data, int sizeIn
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
-    return new HaloEngineAudioProcessor();
+    return new KallosAudioProcessor();
 }

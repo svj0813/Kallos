@@ -1,7 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include "../PluginProcessor.h"
-#include "HaloTheme.h"
+#include "KallosTheme.h"
 #include <array>
 #include <cmath>
 #include <atomic>
@@ -16,7 +16,7 @@
 class MorphPadComponent : public juce::Component
 {
 public:
-    explicit MorphPadComponent (HaloEngineAudioProcessor& proc);
+    explicit MorphPadComponent (KallosAudioProcessor& proc);
 
     void resized() override;
     void paint (juce::Graphics&) override;
@@ -52,7 +52,7 @@ private:
     bool drawShaderAura (juce::Graphics& g, juce::Rectangle<float> pad, juce::Colour accent);
     static juce::String getAuraFragmentShader();
 
-    HaloEngineAudioProcessor& processor;
+    KallosAudioProcessor& processor;
     juce::AudioProcessorValueTreeState& apvts;
 
     juce::Image scopeCache;

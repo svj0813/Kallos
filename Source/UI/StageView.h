@@ -2,7 +2,7 @@
 #include <JuceHeader.h>
 #include "../PluginProcessor.h"
 #include "../DSP/SetlistManager.h"
-#include "HaloTheme.h"
+#include "KallosTheme.h"
 #include "MidiLearnableSlider.h"
 #include "MorphPad.h"
 #include "FlexPackBrowserComponent.h"
@@ -14,7 +14,7 @@
 class StageView : public juce::Component
 {
 public:
-    StageView (HaloEngineAudioProcessor& proc, HaloSetlistManager& setlistMgr);
+    StageView (KallosAudioProcessor& proc, HaloSetlistManager& setlistMgr);
 
     void resized() override;
     void paint (juce::Graphics& g) override;
@@ -40,7 +40,7 @@ private:
     static juce::String formatSongBadge (const juce::String& title, int currentIndex, int totalCount,
                                          int keyIndex, int octaveIndex);
 
-    HaloEngineAudioProcessor& audioProcessor;
+    KallosAudioProcessor& audioProcessor;
     HaloSetlistManager& setlistManager;
 
     MorphPadComponent        morphPad;

@@ -8,12 +8,12 @@
 #include <vector>
 #include <atomic>
 
-class HaloEngineAudioProcessor : public juce::AudioProcessor,
+class KallosAudioProcessor : public juce::AudioProcessor,
                                  private juce::Timer
 {
 public:
-    HaloEngineAudioProcessor();
-    ~HaloEngineAudioProcessor() override;
+    KallosAudioProcessor();
+    ~KallosAudioProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
@@ -226,5 +226,5 @@ private:
     int candidateConfirmCount = 0;
     int scopeWriteIdx = 0;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HaloEngineAudioProcessor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KallosAudioProcessor)
 };

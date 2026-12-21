@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(HaloEngine VERSION 1.0.0)
+project(Kallos VERSION 1.0.0)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,7 +17,7 @@ FetchContent_Declare(melatonin_inspector
 )
 FetchContent_MakeAvailable(melatonin_inspector)
 
-juce_add_plugin(HaloEngine
+juce_add_plugin(Kallos
     COMPANY_NAME "ShawarmaAudio"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
@@ -28,12 +28,13 @@ juce_add_plugin(HaloEngine
     PLUGIN_MANUFACTURER_CODE Shwr
     PLUGIN_CODE Klls
     FORMATS VST3 Standalone
+    NEEDS_WEB_BROWSER TRUE
     PRODUCT_NAME "Kallos Ambient Engine"
 )
 
-juce_generate_juce_header(HaloEngine)
+juce_generate_juce_header(Kallos)
 
-juce_add_binary_data(HaloEngineAssets
+juce_add_binary_data(KallosAssets
     SOURCES
         Assets/studio_nebula_bg.png
         Assets/film_grain_overlay.png
@@ -55,14 +56,14 @@ juce_add_binary_data(HaloWebUI
         WebUI/dist/assets/index.js
 )
 
-target_sources(HaloEngine
+target_sources(Kallos
     PRIVATE
         Source/PluginProcessor.cpp
         Source/PluginProcessor.h
         Source/PluginEditor.cpp
         Source/PluginEditor.h
-        Source/UI/HaloTheme.h
-        Source/UI/HaloLookAndFeel.h
+        Source/UI/KallosTheme.h
+        Source/UI/KallosLookAndFeel.h
         Source/UI/HaloLookAndFeel.cpp
         Source/UI/MidiLearnableSlider.h
         Source/UI/WavetablePreviewComponent.h
@@ -82,16 +83,15 @@ target_sources(HaloEngine
         Source/DSP/SetlistManager.h
 )
 
-target_compile_definitions(HaloEngine
+target_compile_definitions(Kallos
     PUBLIC
-        JUCE_WEB_BROWSER=1
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
 )
 
-target_link_libraries(HaloEngine
+target_link_libraries(Kallos
     PRIVATE
-        HaloEngineAssets
+        KallosAssets
         HaloWebUI
         juce::juce_audio_utils
         juce::juce_dsp

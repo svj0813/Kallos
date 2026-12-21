@@ -8,8 +8,8 @@
 #include <initializer_list>
 #include <memory>
 #include <vector>
-#include "UI/HaloTheme.h"
-#include "UI/HaloLookAndFeel.h"
+#include "UI/KallosTheme.h"
+#include "UI/KallosLookAndFeel.h"
 #include "UI/MidiLearnableSlider.h"
 #include "UI/StageView.h"
 #include "UI/EngineView.h"
@@ -49,7 +49,7 @@ class PluginEditor : public juce::AudioProcessorEditor,
                      private juce::Timer
 {
 public:
-    PluginEditor (HaloEngineAudioProcessor&);
+    PluginEditor (KallosAudioProcessor&);
     ~PluginEditor() override;
 
     void paint (juce::Graphics&) override;
@@ -71,7 +71,7 @@ private:
     void emitWebTelemetry();
     void rebuildWebPresetListJson();
 
-    HaloEngineAudioProcessor& audioProcessor;
+    KallosAudioProcessor& audioProcessor;
     BoutiqueLookAndFeel customLookAndFeel;
     HaloSetlistManager setlistManager;
 

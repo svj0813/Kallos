@@ -2,7 +2,7 @@
 #include <vector>
 
 //==============================================================================
-MorphPadComponent::MorphPadComponent (HaloEngineAudioProcessor& proc)
+MorphPadComponent::MorphPadComponent (KallosAudioProcessor& proc)
     : processor (proc), apvts (proc.apvts)
 {
     // The GLSL program is compiled lazily on the first GL paint. If compilation

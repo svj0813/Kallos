@@ -1,4 +1,4 @@
-#include "HaloLookAndFeel.h"
+#include "KallosLookAndFeel.h"
 
 namespace
 {

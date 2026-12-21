@@ -1,6 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
-#include "HaloTheme.h"
+#include "KallosTheme.h"
 
 //==============================================================================
 class MidiLearnableSlider : public juce::Slider
