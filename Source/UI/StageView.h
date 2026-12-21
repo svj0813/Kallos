@@ -57,6 +57,14 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> droneLevelAtt, timbreMacroAtt, shimmerAtt, spaceMixAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> spaceWarpAtt,  spaceModAtt,    spaceDampAtt, airMacroAtt;
 
+    // Ambient Arp / Chord Engine (compact footer controls)
+    juce::Label arpLabel;
+    juce::ComboBox arpModeBox, arpRateBox, arpVoicingBox;
+    juce::Slider arpStrumSlider;
+    juce::Label arpStrumLabel;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> arpModeAtt, arpRateAtt, arpVoicingAtt;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> arpStrumAtt;
+
     juce::String songBadgeText;
     bool hasSong = false;
 };

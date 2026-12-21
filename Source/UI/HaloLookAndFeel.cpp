@@ -1,5 +1,13 @@
 #include "HaloLookAndFeel.h"
 
+namespace
+{
+    juce::String comboBoxStyle (juce::ComboBox& box)
+    {
+        return box.getProperties().getWithDefault ("haloStyle", juce::String()).toString();
+    }
+}
+
 BoutiqueLookAndFeel::BoutiqueLookAndFeel()
     {
         setColour (juce::Slider::thumbColourId, HaloPalette::boneWhite);
@@ -214,15 +222,21 @@ void BoutiqueLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b
     // Combo / preset LCD
     //--------------------------------------------------------------------------
 
-juce::Font BoutiqueLookAndFeel::getComboBoxFont (juce::ComboBox&)
+juce::Font BoutiqueLookAndFeel::getComboBoxFont (juce::ComboBox& box)
     {
+        if (comboBoxStyle (box) == "arp")
+            return HaloType::sans (8.6f, true, 0.0f);
         return HaloType::sans (11.0f, true, 0.03f);
     }
 
 
 void BoutiqueLookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
     {
-        label.setBounds (11, 1, box.getWidth() - 34, box.getHeight() - 2);
+        if (comboBoxStyle (box) == "arp")
+            label.setBounds (7, 1, box.getWidth() - 17, box.getHeight() - 2);
+        else
+            label.setBounds (11, 1, box.getWidth() - 34, box.getHeight() - 2);
+
         label.setFont (getComboBoxFont (box));
         label.setJustificationType (juce::Justification::centredLeft);
         label.setColour (juce::Label::textColourId, HaloPalette::boneWhite);
@@ -233,23 +247,29 @@ void BoutiqueLookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label
 void BoutiqueLookAndFeel::drawComboBox (juce::Graphics& g, int width, int height, bool,
                        int, int, int, int, juce::ComboBox& box)
     {
-        auto b = juce::Rectangle<float> (0.0f, 0.0f, static_cast<float> (width), static_cast<float> (height)).reduced (1.0f);
-        HaloUi::drawOledWell (g, b, 2.5f);
+        const bool compact = comboBoxStyle (box) == "arp";
+        auto b = juce::Rectangle<float> (0.0f, 0.0f, static_cast<float> (width), static_cast<float> (height))
+                     .reduced (compact ? 0.5f : 1.0f);
+        HaloUi::drawOledWell (g, b, compact ? 2.0f : 2.5f);
 
         // Subtle amber left-side status pip
         g.setColour (box.isEnabled() ? HaloPalette::amberGold.withAlpha (0.65f)
                                      : HaloPalette::dimText.withAlpha (0.4f));
-        g.fillRoundedRectangle (b.getX() + 3.0f, b.getCentreY() - 4.0f, 1.6f, 8.0f, 0.8f);
+        g.fillRoundedRectangle (b.getX() + (compact ? 2.0f : 3.0f), b.getCentreY() - (compact ? 3.0f : 4.0f),
+                                compact ? 1.2f : 1.6f, compact ? 6.0f : 8.0f, 0.6f);
 
         // Milled chevron
         juce::Path arrow;
-        const float cx = static_cast<float> (width) - 11.0f;
+        const float cx = static_cast<float> (width) - (compact ? 8.0f : 11.0f);
         const float cy = static_cast<float> (height) * 0.5f;
-        arrow.startNewSubPath (cx - 3.2f, cy - 1.7f);
-        arrow.lineTo (cx, cy + 1.9f);
-        arrow.lineTo (cx + 3.2f, cy - 1.7f);
+        const float aw = compact ? 2.4f : 3.2f;
+        arrow.startNewSubPath (cx - aw, cy - 1.4f);
+        arrow.lineTo (cx, cy + 1.6f);
+        arrow.lineTo (cx + aw, cy - 1.4f);
         g.setColour (HaloPalette::amberGold);
-        g.strokePath (arrow, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.strokePath (arrow, juce::PathStrokeType (compact ? 1.1f : 1.5f,
+                                                   juce::PathStrokeType::curved,
+                                                   juce::PathStrokeType::rounded));
     }
 
 

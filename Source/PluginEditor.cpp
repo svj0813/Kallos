@@ -14,6 +14,16 @@ PluginEditor::PluginEditor (HaloEngineAudioProcessor& p)
     setLookAndFeel (&customLookAndFeel);
     setSize (960, 620);
 
+    // JUCE's standalone wrapper mutes input by default and reserves a 30px
+    // notification strip when the processor has an input bus. This instrument
+    // is synthesizer-first; clear the default mute before the wrapper reads it
+    // so the yellow feedback banner never consumes window height.
+#if JUCE_MODULE_AVAILABLE_juce_audio_plugin_client
+    if (juce::JUCEApplicationBase::isStandaloneApp())
+        if (auto* holder = juce::StandalonePluginHolder::getInstance())
+            holder->getMuteInputValue() = false;
+#endif
+
     // GPU-composited rendering. 60 Hz timer drives repaints; no continuous repaint.
     openGLContext.setContinuousRepainting (false);
     openGLContext.attachTo (*this);
@@ -191,6 +201,7 @@ PluginEditor::PluginEditor (HaloEngineAudioProcessor& p)
     {
         HaloPresetBank::loadInitSawPatch (audioProcessor.apvts);
         audioProcessor.triggerPresetTransition();
+        audioProcessor.uiAccentArgb.store (juce::Colour (0xffE8A84C).getARGB(), std::memory_order_relaxed);
         presetSelector.setText ("INIT // RAW SAW", juce::dontSendNotification);
         stageView.setSelectedPresetIndex (-1);
         repaint();
@@ -233,6 +244,12 @@ void PluginEditor::loadPresetIndex (int newIndex)
     stageView.setSelectedPresetIndex (currentPresetIdx);
     HaloPresetBank::applyPreset (audioProcessor.apvts, currentPresetIdx);
     audioProcessor.triggerPresetTransition();
+
+    // Preset-linked UI tint for the Morph Pad aura (lock-free GL read).
+    // Each patch carries its own distinct accent, so theme changes follow the
+    // selected signature patch instead of being derived from live morph values.
+    const uint32_t accentArgb = HaloPresetBank::getAccentArgbForPresetIndex (currentPresetIdx);
+    audioProcessor.uiAccentArgb.store (accentArgb, std::memory_order_relaxed);
     repaint();
 }
 

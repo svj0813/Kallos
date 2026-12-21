@@ -10,6 +10,9 @@ constexpr float kDroneBankGlideSec = 0.60f;    // smooth key / octave voice-bank
 constexpr float kPresetTransitionSec = 0.34f;  // 340 ms smooth S-curve master duck / bloom
 constexpr float kPresetRampSec       = 0.68f;  // 680 ms preset parameter glide
 constexpr float kMasterHeadroomGain = 0.354813f; // -9 dB summing-bus headroom before master limiter
+// -0.3 dBTP sample-peak ceiling. Unity below the knee, soft tanh approach above.
+constexpr float kSafetyCeiling = 0.96593273f;
+constexpr float kSafetyKnee    = 0.50f;
 constexpr std::array<const char*, 6> kVoiceMixIds {{ "VOICE_SUB", "VOICE_ROOT", "VOICE_FIFTH", "VOICE_OCT", "VOICE_NINTH", "VOICE_HIGH" }};
 // Upper partials are deliberately restrained for warm tape / felt-piano tone.
 constexpr std::array<float, 6> kVoiceMixGains {{ 0.17f, 0.38f, 0.38f, 0.42f, 0.24f, 0.20f }};
@@ -59,6 +62,19 @@ inline void addConstantPower (float osc, float pan, float gain, float& l, float&
     constexpr float center = 0.70710678f;
     l += osc * gain * center * std::cos (angle);
     r += osc * gain * center * std::sin (angle);
+}
+
+// Final output protection: completely transparent below the knee, then a
+// continuous-tangent tanh shoulder that asymptotes at -0.3 dBTP.
+inline float softKneeSafetyLimit (float x) noexcept
+{
+    const float ax = std::abs (x);
+    if (ax <= kSafetyKnee)
+        return x;
+
+    const float range = kSafetyCeiling - kSafetyKnee;
+    const float limited = kSafetyKnee + range * std::tanh ((ax - kSafetyKnee) / range);
+    return std::copysign (limited, x);
 }
 }
 
@@ -196,6 +212,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout HaloEngineAudioProcessor::cr
     params.push_back (std::make_unique<juce::AudioParameterBool>   ("PRAYER_MACRO", "Prayer / Transition", false));
     params.push_back (std::make_unique<juce::AudioParameterBool>   ("KEY_DETECT_ON", "Smart Key Assist", true));
 
+    // Ambient Arp / Chord Engine (scale-locked to KEY)
+    juce::StringArray arpModes { "OFF", "CHORD STRUM", "UP", "DOWN", "UP/DOWN", "AMBIENT CASCADE" };
+    juce::StringArray arpRates { "1/4", "1/8", "1/8D", "1/16" };
+    juce::StringArray arpVoices { "OCTAVES", "OPEN 5THS", "SUS2 / ADD9" };
+    params.push_back (std::make_unique<juce::AudioParameterChoice> ("ARP_MODE", "Arp Mode", arpModes, 0));
+    params.push_back (std::make_unique<juce::AudioParameterChoice> ("ARP_RATE", "Arp Rate", arpRates, 1));
+    params.push_back (std::make_unique<juce::AudioParameterChoice> ("ARP_VOICING", "Arp Voicing", arpVoices, 0));
+    params.push_back (std::make_unique<juce::AudioParameterFloat>  ("ARP_STRUM_MS", "Arp Strum / Humanize", 0.0f, 80.0f, 18.0f));
+
     // Phase 1: Supermassive FDN Space Parameters
     params.push_back (std::make_unique<juce::AudioParameterFloat>  ("SPACE_WARP", "Cloud Warp", 0.0f, 1.0f, 0.74f));
     params.push_back (std::make_unique<juce::AudioParameterFloat>  ("SPACE_MOD",  "Tank Mod",   0.0f, 1.0f, 0.55f));
@@ -317,6 +342,7 @@ void HaloEngineAudioProcessor::prepareToPlay (double sampleRate, int samplesPerB
 
     organicAir.prepare (sampleRate);
     supermassiveTank.prepare (sampleRate);
+    arpEngine.prepare (sampleRate);
 
     // Per-sample linear ramps. Long enough that macro moves and preset loads
     // do not staircase the filter, the tank, or the drone level.
@@ -511,6 +537,28 @@ void HaloEngineAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         buffer.clear (i, 0, numSamples);
 
     keyboardState.processNextMidiBuffer (midiMessages, 0, numSamples, true);
+
+    // Scale-locked Ambient Arp / Chord Engine (sample-accurate, pre-voice allocation).
+    // Host PPQ sync when available, else 120 BPM internal fallback clock.
+    AmbientArpEngine::Settings arpSettings;
+    arpSettings.mode = static_cast<int> (*apvts.getRawParameterValue ("ARP_MODE"));
+    arpSettings.rate = static_cast<int> (*apvts.getRawParameterValue ("ARP_RATE"));
+    arpSettings.voicing = static_cast<int> (*apvts.getRawParameterValue ("ARP_VOICING"));
+    arpSettings.strumMs = *apvts.getRawParameterValue ("ARP_STRUM_MS");
+    arpSettings.keyIndex = static_cast<int> (*apvts.getRawParameterValue ("DRONE_KEY"));
+    if (auto* ph = getPlayHead())
+    {
+        if (auto pos = ph->getPosition())
+        {
+            if (auto bpm = pos->getBpm()) arpSettings.bpm = *bpm;
+            arpSettings.hostPlaying = pos->getIsPlaying();
+            if (auto ppq = pos->getPpqPosition()) { arpSettings.ppqPosition = *ppq; arpSettings.hasPpq = arpSettings.hostPlaying; }
+        }
+    }
+    if (! arpSettings.hasPpq) { arpSettings.bpm = 120.0; arpSettings.ppqPosition = 0.0; }
+    juce::MidiBuffer arpProcessed;
+    arpEngine.process (midiMessages, arpProcessed, numSamples, arpSettings);
+    midiMessages.swapWith (arpProcessed);
 
     if (presetTransitionRequested.exchange (false, std::memory_order_acq_rel))
     {
@@ -724,8 +772,14 @@ void HaloEngineAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     static constexpr std::array<float, unisonCount> unisonOffsets { -1.0f, -0.58f, -0.22f, 0.0f, 0.22f, 0.58f, 1.0f };
     static constexpr std::array<float, unisonCount> unisonPans    { -0.82f, 0.62f, -0.34f, 0.0f, 0.34f, -0.62f, 0.82f };
     static constexpr std::array<float, unisonCount> unisonGains   {  0.22f, 0.28f,  0.34f, 0.46f, 0.34f, 0.28f, 0.22f };
+    // Deterministic fine offsets decorrelate the unison cluster without a random
+    // walk or per-sample allocation. The broad pan law above still dominates.
+    static constexpr std::array<float, unisonCount> unisonFinePans { -0.055f, 0.040f, -0.020f, 0.0f, 0.020f, -0.040f, 0.055f };
     // Sub and root stay narrow; the upper partials are what bloom outward.
     static constexpr std::array<float, numVoices> voiceSpread     {  0.18f, 0.42f,  0.62f, 0.82f, 1.00f, 1.12f };
+    static constexpr std::array<float, numVoices> voicePanBias    { -0.035f, -0.018f, 0.0f, 0.018f, 0.035f, 0.052f };
+    static constexpr std::array<float, maxMidiVoices> midiVoicePanBias
+        { -0.065f, 0.055f, -0.040f, 0.030f, -0.020f, 0.045f, -0.055f, 0.035f };
 
     float lastModPosA = oscAPosBase;
     float lastModPosB = oscBPosBase;
@@ -875,7 +929,9 @@ void HaloEngineAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
                     float sampleA = wavetableBank.lookup (oscATable, effPosA, warpedPhaseA);
 
                     const float combinedOsc = (sampleA * weightA + sampleB * weightB) * 0.65f;
-                    const float pan = unisonPans[u] * curWidth * voiceSpread[v];
+                    const float pan = juce::jlimit (-1.0f, 1.0f,
+                        unisonPans[u] * curWidth * voiceSpread[v]
+                        + (unisonFinePans[u] + voicePanBias[v]) * curWidth);
                     addConstantPower (combinedOsc, pan, unisonGains[u], voiceL, voiceR);
                 }
 
@@ -924,7 +980,9 @@ void HaloEngineAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
                 float sampleA = wavetableBank.lookup (oscATable, effPosA, warpedPhaseA);
 
                 const float combinedOsc = (sampleA * weightA + sampleB * localWeightB) * 0.65f;
-                const float pan = unisonPans[u] * curWidth * 0.92f;
+                const float pan = juce::jlimit (-1.0f, 1.0f,
+                    unisonPans[u] * curWidth * 0.92f
+                    + (unisonFinePans[u] * 0.60f + midiVoicePanBias[m]) * curWidth);
                 addConstantPower (combinedOsc, pan, unisonGains[u], mL, mR);
             }
 
@@ -1014,11 +1072,12 @@ void HaloEngineAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         lastModPosB = effPosB;
         lastModCut  = modCutoffNorm;
 
-        // Valhalla Supermassive-Class FDN Cloud & Shimmer
+        // 8-channel Hadamard FDN shimmer tank (studio-grade)
         float tankInL = dryL + chorusedL * 0.74f;
         float tankInR = dryR + chorusedR * 0.74f;
 
-        float effDecay   = juce::jlimit (0.0f, 1.0f, curDecay + 0.12f * swellEnv);
+        // SPACE controls feedback gain/energy; DECAY+SWELL still shape sustain length.
+        float effDecay   = juce::jlimit (0.0f, 1.0f, curWetBase * 0.85f + curDecay * 0.55f + 0.12f * swellEnv);
         float effShimmer = juce::jlimit (0.0f, 1.0f, curShimmer * (0.20f + 0.80f * exShim) + mwOpen * 0.42f + swellEnv * 0.22f);
         float effDamp    = juce::jlimit (0.0f, 1.0f, curSpaceDamp + 0.22f * swellEnv);
 
@@ -1081,6 +1140,15 @@ void HaloEngineAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
         outR[s] = std::tanh (sumR * 0.92f) * transitionEnv;
     }
 
+    // Very last audio operation: transparent soft-knee protection for extreme
+    // preset morphs. Unity below -6 dBFS, tanh shoulder to a -0.3 dBTP ceiling.
+    for (int ch = 0; ch < juce::jmin (2, totalNumOutputChannels); ++ch)
+    {
+        auto* channelData = buffer.getWritePointer (ch);
+        for (int s = 0; s < numSamples; ++s)
+            channelData[s] = softKneeSafetyLimit (channelData[s]);
+    }
+
     liveOscAPos.store (lastModPosA, std::memory_order_relaxed);
     liveOscBPos.store (lastModPosB, std::memory_order_relaxed);
     liveFilterNorm.store (lastModCut, std::memory_order_relaxed);
@@ -1089,6 +1157,21 @@ void HaloEngineAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     outLevelR.store (totalNumOutputChannels > 1 ? buffer.getRMSLevel (1, 0, numSamples)
                                                 : outLevelL.load (std::memory_order_relaxed), std::memory_order_relaxed);
     duckMeter.store (juce::jlimit (0.0f, 1.0f, inputEnvelope * autoDuck * 3.5f), std::memory_order_relaxed);
+
+    // Audio-reactive UI telemetry (lock-free reads from UI/GL thread).
+    {
+        float rms = outLevelL.load (std::memory_order_relaxed);
+        if (totalNumOutputChannels > 1)
+            rms = 0.5f * (rms + outLevelR.load (std::memory_order_relaxed));
+        const float prevRms = outputRms.load (std::memory_order_relaxed);
+        outputRms.store (prevRms + 0.25f * (juce::jlimit (0.0f, 1.0f, rms * 2.0f) - prevRms),
+                         std::memory_order_relaxed);
+
+        int voices = 0;
+        for (const auto& mv : midiVoices)
+            if (mv.env1Amp.isActive()) ++voices;
+        activeVoices.store (voices, std::memory_order_relaxed);
+    }
 }
 
 void HaloEngineAudioProcessor::rearmPresetSmoothers() noexcept
@@ -1123,10 +1206,15 @@ juce::AudioProcessorEditor* HaloEngineAudioProcessor::createEditor()
 
 void HaloEngineAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
+    // copyState() snapshots the complete APVTS tree: every continuous and
+    // discrete control, including ARP_MODE/RATE/VOICING/STRUM_MS, DRONE_KEY,
+    // MORPH_X and MORPH_Y. Additional MIDI CC bindings ride alongside it.
     auto state = apvts.copyState();
     std::unique_ptr<juce::XmlElement> xml (state.createXml());
     if (xml != nullptr)
     {
+        xml->setAttribute ("haloStateVersion", 2);
+
         auto* bindingsEl = xml->createNewChildElement ("MIDI_CC_BINDINGS");
         for (int i = 0; i < numLearnableParams; ++i)
         {
@@ -1164,6 +1252,9 @@ void HaloEngineAudioProcessor::setStateInformation (const void* data, int sizeIn
             xmlState->removeChildElement (bindingsEl, true);
         }
 
+        // Replace the entire APVTS tree atomically. Continuous parameters are
+        // already on their smoothed audio-thread ramps; the atomic transition
+        // request starts the click-free key/drone/morph dip on the next block.
         apvts.replaceState (juce::ValueTree::fromXml (*xmlState));
         triggerPresetTransition();
     }

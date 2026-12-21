@@ -21,3 +21,14 @@
 | halo-ui-modularize-2 | Extract MorphPadComponent into Source/UI/MorphPad.h/.cpp | done | CMakeLists.txt, PluginEditor.h |
 | halo-morph-feel-1 | Spring-damped puck ballistics + 20-point luminescent velocity trail at 60 Hz | done | Source/UI/MorphPad.h/.cpp |
 | halo-verify-7 | Build HaloEngine_Standalone with -j 2 | done | exit 0 |
+| halo-ui-polish-1 | Redesign Morph Pad obsidian spectral field, hairline reticle, spline ribbon, machined puck | done | Source/UI/MorphPad.h/.cpp; build exit 0 |
+| halo-ui-polish-2 | Rework Stage footer ARP/CHORD pill strip, macro wells, artwork hierarchy | done | Source/UI/StageView.cpp, FlexPackBrowserComponent.cpp, HaloLookAndFeel.cpp; build exit 0 |
+| halo-ui-polish-3 | Suppress standalone input-muted banner via standalone holder default | done | Source/PluginEditor.cpp; banner hidden before wrapper reads value |
+| halo-verify-8 | Build HaloEngine_Standalone with -j 2 | done | exit 0; standalone linked |
+| halo-dsp-harden-1 | 120 Hz wet-return HP, unison spread, -0.3 dBTP soft-knee safety limiter | done | Source/PluginProcessor.cpp, Source/DSP/SupermassiveTank.h; build exit 0 |
+| halo-state-1 | Harden/verify full APVTS state persistence without clicks | done | Source/PluginProcessor.cpp; copyState/replaceState + version stamp |
+| halo-verify-9 | Build HaloEngine_Standalone + HaloEngine_VST3 with -j 2 | done | exit 0; standalone + VST3 linked |
+| halo-preset-audit-1 | Normalize 12 existing patches for loudness, morph corners, ARP defaults, distinct accents | done | Source/DSP/PresetBank.h; finalizePresetList normalization |
+| halo-preset-add-1 | Add signature patches 13-22 with FACTORY/PRO metadata, all unlocked | done | Source/DSP/PresetBank.h; 22 named patches, 5 FACTORY + 5 PRO new-tier split |
+| halo-preset-ui-1 | Bind per-patch accent to Morph Pad tint and dynamic preset counts | done | Source/PluginEditor.cpp, Source/UI/FlexPackBrowserComponent.cpp; dynamic counts verified |
+| halo-verify-10 | Build Standalone + VST3 with -j 2 after preset expansion | done | exit 0; standalone + VST3 linked; git diff --check clean |

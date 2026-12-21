@@ -1,9 +1,36 @@
 #include "MorphPad.h"
+#include <vector>
 
 //==============================================================================
 MorphPadComponent::MorphPadComponent (HaloEngineAudioProcessor& proc)
     : processor (proc), apvts (proc.apvts)
 {
+    // The GLSL program is compiled lazily on the first GL paint. If compilation
+    // fails on older Mesa/Intel drivers, paint() uses the ColourGradient fallback.
+    auraShader = std::make_unique<juce::OpenGLGraphicsContextCustomShader> (getAuraFragmentShader());
+    auraShader->onShaderActivated = [this] (juce::OpenGLShaderProgram& program)
+    {
+        juce::OpenGLShaderProgram::Uniform uTime      (program, "uTime");
+        juce::OpenGLShaderProgram::Uniform uPuckPos   (program, "uPuckPos");
+        juce::OpenGLShaderProgram::Uniform uPuckVel   (program, "uPuckVel");
+        juce::OpenGLShaderProgram::Uniform uEnergy    (program, "uAudioEnergy");
+        juce::OpenGLShaderProgram::Uniform uAccent    (program, "uAccentColor");
+        juce::OpenGLShaderProgram::Uniform uRect      (program, "uPadRect");
+
+        const auto px = uniformState.px.load (std::memory_order_relaxed);
+        const auto py = uniformState.py.load (std::memory_order_relaxed);
+        uTime.set      (uniformState.time.load (std::memory_order_relaxed));
+        uPuckPos.set   (px, py);
+        uPuckVel.set   (uniformState.vel.load (std::memory_order_relaxed));
+        uEnergy.set    (uniformState.energy.load (std::memory_order_relaxed));
+        uAccent.set    (uniformState.ar.load (std::memory_order_relaxed),
+                        uniformState.ag.load (std::memory_order_relaxed),
+                        uniformState.ab.load (std::memory_order_relaxed));
+        uRect.set      (uniformState.x.load (std::memory_order_relaxed),
+                        uniformState.y.load (std::memory_order_relaxed),
+                        uniformState.w.load (std::memory_order_relaxed),
+                        uniformState.h.load (std::memory_order_relaxed));
+    };
 }
 
 //==============================================================================
@@ -24,11 +51,20 @@ void MorphPadComponent::tickAnimation (float audioLevel, float modWheel, float e
     if (animPhase > juce::MathConstants<float>::twoPi * 100.0f)
         animPhase -= juce::MathConstants<float>::twoPi * 100.0f;
 
-    const float targetEnergy = juce::jlimit (0.0f, 1.0f, audioLevel * 2.6f);
+    // Audio-reactive telemetry from the audio thread (lock-free). The editor's
+    // audioLevel is kept for compatibility, but RMS + voice count drive the aura.
+    const float rmsTelemetry = processor.outputRms.load (std::memory_order_relaxed);
+    const int   voiceCount   = processor.activeVoices.load (std::memory_order_relaxed);
+    const float targetEnergy = juce::jlimit (0.0f, 1.0f,
+        juce::jmax (audioLevel * 2.6f, rmsTelemetry * 4.2f + static_cast<float> (voiceCount) * 0.035f));
     if (targetEnergy > reactiveEnergy)
         reactiveEnergy += 0.28f * (targetEnergy - reactiveEnergy);
     else
         reactiveEnergy += 0.08f * (targetEnergy - reactiveEnergy);
+
+    shaderTime   = animPhase;
+    shaderEnergy = reactiveEnergy;
+    shaderVoices = static_cast<float> (voiceCount);
 
     liveModAmt  = modWheel;
     liveExprAmt = expression;
@@ -100,6 +136,95 @@ void MorphPadComponent::pushTrailPoint()
 }
 
 //==============================================================================
+juce::String MorphPadComponent::getAuraFragmentShader()
+{
+    // JUCE injects `pixelPos` / `pixelAlpha`; #highp# is rewritten for GL/GLES.
+    // The field is analytic only: no noise, no full-pad fog, no bottom seam.
+    return R"(
+uniform #highp# float uTime;
+uniform #highp# vec2  uPuckPos;
+uniform #highp# float uPuckVel;
+uniform #highp# float uAudioEnergy;
+uniform #highp# vec3  uAccentColor;
+uniform #highp# vec4  uPadRect;
+
+void main()
+{
+    #highp# vec2 padSize = max (uPadRect.zw, vec2 (1.0));
+    #highp# vec2 uv = clamp ((pixelPos - uPadRect.xy) / padSize, 0.0, 1.0);
+
+    // pixelPos is top-left origin; parameters are bottom-up. Convert only the
+    // puck, never the UV, so the whole rect maps continuously with no seam.
+    #highp# vec2 puck = vec2 (uPuckPos.x, 1.0 - uPuckPos.y);
+    #highp# float aspect = padSize.x / padSize.y;
+    #highp# vec2 p = vec2 ((uv.x - puck.x) * aspect, uv.y - puck.y);
+    #highp# float d = length (p);
+
+    #highp# float energy = clamp (uAudioEnergy, 0.0, 1.0);
+    #highp# float vel = clamp (uPuckVel, 0.0, 1.0);
+    #highp# float breathe = 0.94 + 0.06 * sin (uTime * 0.55);
+
+    // Obsidian anodized glass: #090A0D at the edges, #0E1117 at centre.
+    #highp# float vig = smoothstep (0.16, 0.78, length ((uv - 0.5) * vec2 (aspect, 1.0)));
+    #highp# vec3 obsidianDark  = vec3 (0.0353, 0.0392, 0.0510);
+    #highp# vec3 obsidianLift  = vec3 (0.0549, 0.0667, 0.0902);
+    #highp# vec3 col = mix (obsidianLift, obsidianDark, vig * 0.86);
+
+    // Dual-axis spectral interference field, locked to the puck position.
+    #highp# float sx = sin ((uv.x - puck.x) * 46.0 + uTime * 0.14);
+    #highp# float sy = sin ((uv.y - puck.y) * 34.0 - uTime * 0.11);
+    #highp# float spectral = pow (0.5 + 0.5 * sx * sy, 3.0);
+    #highp# float axisX = exp (-abs (uv.y - puck.y) * 72.0);
+    #highp# float axisY = exp (-abs (uv.x - puck.x) * 58.0);
+
+    // Tight physical illumination envelope: core, near halo, wide bloom.
+    #highp# float core = exp (-d * d * 68.0);
+    #highp# float halo = exp (-d * d * 13.0);
+    #highp# float wide = exp (-d * d * 3.8);
+    #highp# float amp = (0.10 + energy * 0.42 + vel * 0.06) * breathe;
+
+    #highp# vec3 cyanSlate = vec3 (0.357, 0.643, 0.812); // #5BA4CF
+    #highp# vec3 warm = mix (uAccentColor, cyanSlate, 0.30 + 0.16 * sin (uv.x * 3.14159265));
+    col += warm * (core * amp * 0.82 + halo * amp * 0.31);
+    col += cyanSlate * wide * amp * (0.030 + spectral * 0.042);
+    col += warm * (axisX + axisY) * amp * 0.016;
+    col += vec3 (0.78, 0.88, 1.0) * core * (0.022 + energy * 0.028);
+
+    gl_FragColor = pixelAlpha * vec4 (col, 1.0);
+}
+)";
+}
+
+//------------------------------------------------------------------------------
+// Software fallback: same obsidian glass and puck-centred bloom, no fog.
+//------------------------------------------------------------------------------
+void MorphPadComponent::drawAuraFallback (juce::Graphics& g, juce::Rectangle<float> pad, juce::Colour accent)
+{
+    const float px = pad.getX() + springPos.x * pad.getWidth();
+    const float py = pad.getBottom() - springPos.y * pad.getHeight();
+    const float energy = juce::jlimit (0.0f, 1.0f, reactiveEnergy);
+    const float breathe = 0.94f + 0.06f * std::sin (animPhase * 0.55f);
+    const float spread = juce::jmax (pad.getWidth(), pad.getHeight());
+
+    juce::ColourGradient glass (juce::Colour (0xff0E1117), pad.getCentreX(), pad.getCentreY(),
+                                 juce::Colour (0xff090A0D), pad.getRight(), pad.getBottom(), true);
+    g.setGradientFill (glass);
+    g.fillRect (pad);
+
+    const juce::Colour bloom = accent.interpolatedWith (juce::Colour (0xff5BA4CF), 0.36f);
+
+    juce::ColourGradient halo (bloom.withAlpha ((0.055f + energy * 0.16f) * breathe), px, py,
+                               bloom.withAlpha (0.0f), px + spread * 0.44f, py, true);
+    g.setGradientFill (halo);
+    g.fillRect (pad);
+
+    juce::ColourGradient core (juce::Colours::white.withAlpha ((0.020f + energy * 0.035f) * breathe), px, py,
+                               juce::Colours::transparentWhite, px + spread * 0.14f, py, true);
+    g.setGradientFill (core);
+    g.fillRect (pad);
+}
+
+//==============================================================================
 void MorphPadComponent::paint (juce::Graphics& g)
 {
     auto b = getLocalBounds().toFloat();
@@ -109,8 +234,113 @@ void MorphPadComponent::paint (juce::Graphics& g)
 
     auto pad = getPadBounds();
 
-    const float mx = *apvts.getRawParameterValue ("MORPH_X");
-    const float my = *apvts.getRawParameterValue ("MORPH_Y");
+    // --------------------------------------------------------------------------
+    // Obsidian anodized glass + puck-centred dual-axis spectral illumination.
+    // Crisp vector architecture is drawn on top; no fog or horizontal seam.
+    // --------------------------------------------------------------------------
+    const float morphX = *apvts.getRawParameterValue ("MORPH_X");
+    const float morphY = *apvts.getRawParameterValue ("MORPH_Y");
+    const float shimmer = *apvts.getRawParameterValue ("SHIMMER_AMT");
+    const float spaceMix = *apvts.getRawParameterValue ("AMBIENCE_MIX");
+
+    const juce::Colour warmAmber  (0xffE8A84C);
+    const juce::Colour cyanSlate  (0xff5BA4CF);
+    juce::Colour accent = juce::Colour (processor.uiAccentArgb.load (std::memory_order_relaxed));
+    if (accent.getAlpha() == 0)
+        accent = warmAmber;
+
+    // Preset/theme tint: warm amber crosses toward cyan-slate as the harmonic
+    // axis opens, with shimmer/space adding the cool shimmer-bloom character.
+    juce::Colour themeTint = accent.interpolatedWith (cyanSlate, morphX * 0.48f);
+    themeTint = themeTint.interpolatedWith (cyanSlate, shimmer * 0.18f + spaceMix * 0.10f);
+    themeTint = themeTint.interpolatedWith (HaloPalette::boneWhite, morphY * 0.08f);
+
+    const auto fillArea = pad.toNearestInt();
+    const auto uRect = fillArea.toFloat();
+
+    {
+        juce::Graphics::ScopedSaveState save (g);
+        juce::Path clip;
+        clip.addRoundedRectangle (pad, 2.0f);
+        g.reduceClipRegion (clip);
+
+        bool shaderDrawn = false;
+        if (auraShader != nullptr && juce::OpenGLContext::getCurrentContext() != nullptr)
+        {
+            if (! shaderChecked)
+            {
+                const auto result = auraShader->checkCompilation (g.getInternalContext());
+                shaderChecked = true;
+                if (result.failed())
+                    auraShader.reset();
+            }
+
+            if (auraShader != nullptr)
+            {
+                const float speed = std::sqrt (springVel.x * springVel.x + springVel.y * springVel.y);
+                const float velAmount = juce::jlimit (0.0f, 1.0f, speed * 0.55f);
+                uniformState.time.store   (shaderTime, std::memory_order_relaxed);
+                uniformState.px.store     (springPos.x, std::memory_order_relaxed);
+                uniformState.py.store     (springPos.y, std::memory_order_relaxed);
+                uniformState.vel.store    (velAmount + shaderVoices * 0.012f, std::memory_order_relaxed);
+                uniformState.energy.store (shaderEnergy, std::memory_order_relaxed);
+                uniformState.ar.store     (themeTint.getFloatRed(),   std::memory_order_relaxed);
+                uniformState.ag.store     (themeTint.getFloatGreen(), std::memory_order_relaxed);
+                uniformState.ab.store     (themeTint.getFloatBlue(),  std::memory_order_relaxed);
+                uniformState.x.store      (uRect.getX(), std::memory_order_relaxed);
+                uniformState.y.store      (uRect.getY(), std::memory_order_relaxed);
+                uniformState.w.store      (juce::jmax (1.0f, uRect.getWidth()),  std::memory_order_relaxed);
+                uniformState.h.store      (juce::jmax (1.0f, uRect.getHeight()), std::memory_order_relaxed);
+
+                auraShader->fillRect (g.getInternalContext(), fillArea);
+                shaderDrawn = true;
+            }
+        }
+
+        if (! shaderDrawn)
+            drawAuraFallback (g, pad, themeTint);
+
+        // Ultra-fine architectural reticle hairlines (1px, 12% alpha).
+        g.setColour (HaloPalette::boneWhite.withAlpha (0.12f));
+        for (int i = 1; i < 10; ++i)
+        {
+            const float fx = pad.getX() + pad.getWidth() * static_cast<float> (i) / 10.0f;
+            const float fy = pad.getY() + pad.getHeight() * static_cast<float> (i) / 10.0f;
+            g.fillRect (fx, pad.getY(), 1.0f, pad.getHeight());
+            g.fillRect (pad.getX(), fy, pad.getWidth(), 1.0f);
+        }
+        g.setColour (HaloPalette::boneWhite.withAlpha (0.16f));
+        g.fillRect (pad.getCentreX(), pad.getY(), 1.0f, pad.getHeight());
+        g.fillRect (pad.getX(), pad.getCentreY(), pad.getWidth(), 1.0f);
+
+        // Precision tick marks along both axes.
+        g.setColour (HaloPalette::boneWhite.withAlpha (0.12f));
+        for (int i = 0; i <= 10; ++i)
+        {
+            const float t = static_cast<float> (i) / 10.0f;
+            const int major = (i % 5 == 0) ? 7 : 4;
+            const float x = pad.getX() + pad.getWidth() * t;
+            const float y = pad.getY() + pad.getHeight() * t;
+            g.drawLine (x, pad.getY(), x, pad.getY() + major, 1.0f);
+            g.drawLine (x, pad.getBottom() - major, x, pad.getBottom(), 1.0f);
+            g.drawLine (pad.getX(), y, pad.getX() + major, y, 1.0f);
+            g.drawLine (pad.getRight() - major, y, pad.getRight(), y, 1.0f);
+        }
+
+        // Clean engineering labels, kept clear of the tracking crosshair.
+        g.setFont (HaloType::mono (8.0f, true, 0.05f));
+        g.setColour (HaloPalette::dimText.withAlpha (0.92f));
+        g.drawText ("X // HARMONIC TIMBRE", pad.getX() + 9.0f, pad.getY() + 7.0f, 190.0f, 12.0f,
+                    juce::Justification::topLeft);
+        g.drawText ("Y // SPATIAL DEPTH", pad.getX() + 9.0f, pad.getBottom() - 19.0f, 180.0f, 12.0f,
+                    juce::Justification::bottomLeft);
+        g.setColour (HaloPalette::dimText.withAlpha (0.70f));
+        g.drawText ("MORPH FIELD // DUAL AXIS", pad.getRight() - 208.0f, pad.getY() + 7.0f, 198.0f, 12.0f,
+                    juce::Justification::topRight);
+    }
+
+    const float mx = morphX;
+    const float my = morphY;
 
     // Puck position comes from the spring, not straight from the parameter.
     const float px = pad.getX() + springPos.x * pad.getWidth();
@@ -122,10 +352,6 @@ void MorphPadComponent::paint (juce::Graphics& g)
     juce::String telemetry = "X: " + juce::String (mx, 2) + " // Y: " + juce::String (my, 2);
     g.drawText (telemetry, 16, 12, 260, 14, juce::Justification::left);
 
-    g.setColour (HaloPalette::dimText);
-    g.setFont (HaloType::mono (8.2f, false, 0.05f));
-    g.drawText ("MORPH FIELD // DUAL AXIS", getWidth() - 236, 12, 220, 14, juce::Justification::right);
-
     bool learningX = false, learningY = false;
     int  ccX = -1, ccY = -1;
 
@@ -135,58 +361,46 @@ void MorphPadComponent::paint (juce::Graphics& g)
         clip.addRoundedRectangle (pad, 2.0f);
         g.reduceClipRegion (clip);
 
-        // Tracking crosshair
-        g.setColour (HaloPalette::amberGold.withAlpha (0.15f));
+        // Tracking crosshair, kept hairline-thin so the field stays readable.
+        g.setColour (themeTint.withAlpha (0.12f));
         g.fillRect (pad.getX(), py, pad.getWidth(), 1.0f);
         g.fillRect (px, pad.getY(), 1.0f, pad.getHeight());
 
         drawVelocityTrail (g);
 
-        // Concentric radar rings around the reticle puck
+        // One breathing outer ring only; no radar clutter.
         const float breathe = 0.5f + 0.5f * std::sin (animPhase * 0.9f);
-        const float ring1R = 20.0f + reactiveEnergy * 13.0f + breathe * 2.0f + liveModAmt * 5.0f;
-        const float ring2R = 32.0f + reactiveEnergy * 22.0f + (1.0f - breathe) * 2.5f;
-        g.setColour (HaloPalette::amberGold.withAlpha (0.15f + reactiveEnergy * 0.16f + liveExprAmt * 0.05f));
-        g.drawEllipse (px - ring2R, py - ring2R, ring2R * 2.0f, ring2R * 2.0f, 0.9f);
-        g.setColour (HaloPalette::boneWhite.withAlpha (0.20f + reactiveEnergy * 0.18f));
-        g.drawEllipse (px - ring1R, py - ring1R, ring1R * 2.0f, ring1R * 2.0f, 1.0f);
+        const float ringR = 21.0f + reactiveEnergy * 8.0f + breathe * 2.0f + liveModAmt * 3.0f;
+        g.setColour (themeTint.withAlpha (0.10f + reactiveEnergy * 0.10f + breathe * 0.05f));
+        g.drawEllipse (px - ringR, py - ringR, ringR * 2.0f, ringR * 2.0f, 1.0f);
 
-        // Small radar tick marks on outer ring
-        g.setColour (HaloPalette::boneWhite.withAlpha (0.18f));
-        for (int i = 0; i < 4; ++i)
-        {
-            const float a = static_cast<float> (i) * juce::MathConstants<float>::halfPi;
-            const float s = std::sin (a), c = -std::cos (a);
-            g.drawLine (px + s * (ring2R - 3.0f), py + c * (ring2R - 3.0f),
-                        px + s * (ring2R + 3.0f), py + c * (ring2R + 3.0f), 0.8f);
-        }
+        // Machined anodized puck: brushed core, 1.5px metallic rim, specular.
+        const float puckR = 8.6f + reactiveEnergy * 0.8f;
+        g.setColour (juce::Colours::black.withAlpha (0.58f));
+        g.fillEllipse (px - puckR + 1.8f, py - puckR + 3.0f, puckR * 2.0f, puckR * 2.0f);
 
-        // Precision reticle puck
-        const float puckR = 8.4f + reactiveEnergy * 1.0f;
-        g.setColour (juce::Colours::black.withAlpha (0.55f));
-        g.fillEllipse (px - puckR + 1.8f, py - puckR + 3.2f, puckR * 2.0f, puckR * 2.0f);
-
-        juce::ColourGradient puckGrad (juce::Colour (0xff343A44), px - puckR * 0.4f, py - puckR * 0.5f,
-                                        juce::Colour (0xff101216), px + puckR * 0.6f, py + puckR * 0.7f, true);
-        g.setGradientFill (puckGrad);
+        juce::ColourGradient coreGrad (juce::Colour (0xff333A44), px - puckR * 0.45f, py - puckR * 0.55f,
+                                       juce::Colour (0xff0A0C10), px + puckR * 0.65f, py + puckR * 0.70f, true);
+        g.setGradientFill (coreGrad);
         g.fillEllipse (px - puckR, py - puckR, puckR * 2.0f, puckR * 2.0f);
 
-        g.setColour (HaloPalette::boneWhite.withAlpha (0.55f));
-        g.drawEllipse (px - puckR, py - puckR, puckR * 2.0f, puckR * 2.0f, 1.0f);
+        g.setColour (juce::Colour (0xff9AA5B4).withAlpha (0.72f));
+        g.drawEllipse (px - puckR, py - puckR, puckR * 2.0f, puckR * 2.0f, 1.5f);
 
-        g.setColour (HaloPalette::oled);
-        g.fillEllipse (px - puckR * 0.62f, py - puckR * 0.62f, puckR * 1.24f, puckR * 1.24f);
-        g.setColour (HaloPalette::amberGold.withAlpha (0.85f));
-        g.drawEllipse (px - puckR * 0.62f, py - puckR * 0.62f, puckR * 1.24f, puckR * 1.24f, 0.9f);
+        g.setColour (juce::Colour (0xff07090C));
+        g.fillEllipse (px - puckR * 0.66f, py - puckR * 0.66f, puckR * 1.32f, puckR * 1.32f);
 
-        g.setColour (HaloPalette::amberGold.withAlpha (0.25f));
-        g.fillEllipse (px - 3.6f, py - 3.6f, 7.2f, 7.2f);
-        g.setColour (HaloPalette::amberSoft);
-        g.fillEllipse (px - 2.2f, py - 2.2f, 4.4f, 4.4f);
-        g.setColour (juce::Colours::white.withAlpha (0.75f));
-        g.fillEllipse (px - 1.15f, py - 1.25f, 1.5f, 1.5f);
+        juce::Path spec;
+        spec.addCentredArc (px, py, puckR * 0.82f, puckR * 0.82f, 0.0f, -2.45f, -0.85f, true);
+        g.setColour (juce::Colours::white.withAlpha (0.30f));
+        g.strokePath (spec, juce::PathStrokeType (0.9f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
-        // Reticle ticks
+        g.setColour (themeTint.withAlpha (0.90f));
+        g.fillEllipse (px - 2.6f, py - 2.6f, 5.2f, 5.2f);
+        g.setColour (juce::Colours::white.withAlpha (0.78f));
+        g.fillEllipse (px - 1.05f, py - 1.15f, 1.5f, 1.5f);
+
+        // Four tiny reticle nubs around the machined rim.
         g.setColour (HaloPalette::boneWhite.withAlpha (0.42f));
         g.drawLine (px - puckR - 3.0f, py, px - puckR - 0.8f, py, 0.9f);
         g.drawLine (px + puckR + 0.8f, py, px + puckR + 3.0f, py, 0.9f);
@@ -222,7 +436,8 @@ void MorphPadComponent::paint (juce::Graphics& g)
 }
 
 //------------------------------------------------------------------------------
-// 20-point luminescent ring-buffer trail, drawn oldest to newest.
+// Continuous tapered cubic-spline light ribbon over the last 16 frames.
+// No bead stamps: one smooth Catmull-Rom centreline with variable-width edges.
 //------------------------------------------------------------------------------
 void MorphPadComponent::drawVelocityTrail (juce::Graphics& g)
 {
@@ -230,6 +445,7 @@ void MorphPadComponent::drawVelocityTrail (juce::Graphics& g)
         return;
 
     auto pad = getPadBounds();
+    const int count = juce::jmin (trailCount, trailLength);
 
     auto nodeAt = [this] (int ageFromNewest) -> const TrailNode&
     {
@@ -237,52 +453,124 @@ void MorphPadComponent::drawVelocityTrail (juce::Graphics& g)
         return trailNodes[static_cast<size_t> (idx)];
     };
 
-    std::array<juce::Point<float>, trailLength> pts;
-    for (int i = 0; i < trailCount; ++i)
+    std::array<juce::Point<float>, trailLength> newestFirst {};
+    std::array<float, trailLength> energyFirst {};
+
+    for (int i = 0; i < count; ++i)
     {
         const auto& n = nodeAt (i);
-        pts[static_cast<size_t> (i)] = { pad.getX() + n.pos.x * pad.getWidth(),
-                                         pad.getBottom() - n.pos.y * pad.getHeight() };
+        newestFirst[static_cast<size_t> (i)] = { pad.getX() + n.pos.x * pad.getWidth(),
+                                                 pad.getBottom() - n.pos.y * pad.getHeight() };
+        energyFirst[static_cast<size_t> (i)] = n.energy;
     }
 
-    // pts[0] = newest. Walk back towards the oldest.
-    for (int i = 0; i < trailCount - 1; ++i)
+    // Oldest -> newest for a natural spline parameterisation.
+    std::array<juce::Point<float>, trailLength> pts {};
+    std::array<float, trailLength> energies {};
+    for (int i = 0; i < count; ++i)
     {
-        const float age     = static_cast<float> (i) / static_cast<float> (trailLength - 1);
-        const float fade    = juce::jlimit (0.0f, 1.0f, 1.0f - age);
-        const float energy  = nodeAt (i).energy;
-        const float width   = 0.9f + fade * 2.2f;
-
-        const auto& p0 = pts[static_cast<size_t> (i)];
-        const auto& p1 = pts[static_cast<size_t> (i + 1)];
-
-        // Wide soft bloom
-        g.setColour (HaloPalette::amberGold.withAlpha (0.05f + fade * 0.10f + energy * 0.06f));
-        g.drawLine ({ p0, p1 }, width * 4.0f);
-
-        // Mid glow
-        g.setColour (HaloPalette::amberSoft.withAlpha (0.09f + fade * 0.30f + energy * 0.14f));
-        g.drawLine ({ p0, p1 }, width * 1.8f);
-
-        // Bright luminous core
-        g.setColour (HaloPalette::boneWhite.withAlpha (0.18f + fade * 0.55f + energy * 0.12f));
-        g.drawLine ({ p0, p1 }, width * 0.55f);
+        pts[static_cast<size_t> (i)] = newestFirst[static_cast<size_t> (count - 1 - i)];
+        energies[static_cast<size_t> (i)] = energyFirst[static_cast<size_t> (count - 1 - i)];
     }
 
-    // Glow beads on each buffered sample, brighter when the puck moves fast
-    for (int i = 0; i < trailCount; ++i)
+    auto catmullRom = [] (juce::Point<float> p0, juce::Point<float> p1,
+                          juce::Point<float> p2, juce::Point<float> p3, float t)
     {
-        const float age    = static_cast<float> (i) / static_cast<float> (trailLength - 1);
-        const float fade   = juce::jlimit (0.0f, 1.0f, 1.0f - age);
-        const float energy = nodeAt (i).energy;
-        const float r      = 0.8f + fade * 1.9f + energy * 1.6f;
-        const auto& p      = pts[static_cast<size_t> (i)];
+        auto axis = [] (float a, float b, float c, float d, float u)
+        {
+            return 0.5f * ((2.0f * b) + (-a + c) * u
+                           + (2.0f * a - 5.0f * b + 4.0f * c - d) * u * u
+                           + (-a + 3.0f * b - 3.0f * c + d) * u * u * u);
+        };
+        return juce::Point<float> (axis (p0.x, p1.x, p2.x, p3.x, t),
+                                   axis (p0.y, p1.y, p2.y, p3.y, t));
+    };
 
-        g.setColour (HaloPalette::amberSoft.withAlpha (0.06f + fade * 0.16f + energy * 0.10f));
-        g.fillEllipse (p.x - r * 2.4f, p.y - r * 2.4f, r * 4.8f, r * 4.8f);
-        g.setColour (HaloPalette::boneWhite.withAlpha (0.12f + fade * 0.42f));
-        g.fillEllipse (p.x - r * 0.5f, p.y - r * 0.5f, r, r);
+    constexpr int subdivisions = 6;
+    std::vector<juce::Point<float>> spline;
+    std::vector<float> splineEnergy;
+    spline.reserve (static_cast<size_t> ((count - 1) * subdivisions + 1));
+    splineEnergy.reserve (spline.capacity());
+
+    for (int i = 0; i < count - 1; ++i)
+    {
+        const auto& p0 = pts[static_cast<size_t> (juce::jmax (0, i - 1))];
+        const auto& p1 = pts[static_cast<size_t> (i)];
+        const auto& p2 = pts[static_cast<size_t> (i + 1)];
+        const auto& p3 = pts[static_cast<size_t> (juce::jmin (count - 1, i + 2))];
+
+        for (int step = 0; step < subdivisions; ++step)
+        {
+            const float t = static_cast<float> (step) / static_cast<float> (subdivisions);
+            spline.push_back (catmullRom (p0, p1, p2, p3, t));
+            const float e0 = energies[static_cast<size_t> (i)];
+            const float e1 = energies[static_cast<size_t> (i + 1)];
+            splineEnergy.push_back (juce::jlimit (0.0f, 1.0f, e0 + (e1 - e0) * t));
+        }
     }
+    spline.push_back (pts[static_cast<size_t> (count - 1)]);
+    splineEnergy.push_back (energies[static_cast<size_t> (count - 1)]);
+
+    const int n = static_cast<int> (spline.size());
+    if (n < 2)
+        return;
+
+    auto smoother = [] (float x)
+    {
+        x = juce::jlimit (0.0f, 1.0f, x);
+        return x * x * (3.0f - 2.0f * x);
+    };
+
+    auto makeRibbon = [&] (float widthScale)
+    {
+        juce::Path path;
+
+        auto edgePoint = [&] (int i, int sign) -> juce::Point<float>
+        {
+            const auto& prev = spline[static_cast<size_t> (juce::jmax (0, i - 1))];
+            const auto& next = spline[static_cast<size_t> (juce::jmin (n - 1, i + 1))];
+            auto dir = next - prev;
+            const float len = dir.getDistanceFromOrigin();
+            if (len < 0.0001f)
+                dir = { 1.0f, 0.0f };
+            else
+                dir = dir / len;
+
+            const juce::Point<float> normal { -dir.y, dir.x };
+            const float age = static_cast<float> (i) / static_cast<float> (n - 1);
+            const float taper = 0.18f + 0.82f * smoother (age);
+            const float width = (0.7f + taper * 3.2f + splineEnergy[static_cast<size_t> (i)] * 1.1f) * widthScale;
+            return spline[static_cast<size_t> (i)] + normal * (static_cast<float> (sign) * width);
+        };
+
+        path.startNewSubPath (edgePoint (0, 1));
+        for (int i = 1; i < n; ++i)
+            path.lineTo (edgePoint (i, 1));
+        for (int i = n - 1; i >= 0; --i)
+            path.lineTo (edgePoint (i, -1));
+        path.closeSubPath();
+        return path;
+    };
+
+    const auto& newest = spline[static_cast<size_t> (n - 1)];
+    const auto& oldest = spline[static_cast<size_t> (0)];
+    if (newest.getDistanceFrom (oldest) < 0.5f)
+        return;
+
+    const juce::Colour ribbon = HaloPalette::amberGold.interpolatedWith (
+        juce::Colour (0xff5BA4CF), springPos.x * 0.55f);
+    const float peak = splineEnergy[static_cast<size_t> (n - 1)];
+
+    auto fillRibbon = [&] (float widthScale, juce::Colour bright, juce::Colour faded)
+    {
+        juce::ColourGradient grad (bright, newest.x, newest.y, faded, oldest.x, oldest.y, true);
+        g.setGradientFill (grad);
+        g.fillPath (makeRibbon (widthScale));
+    };
+
+    fillRibbon (3.4f, ribbon.withAlpha (0.055f + peak * 0.05f), juce::Colours::transparentBlack);
+    fillRibbon (1.7f, ribbon.withAlpha (0.16f + peak * 0.10f), juce::Colours::transparentBlack);
+    fillRibbon (0.55f, HaloPalette::boneWhite.withAlpha (0.34f + peak * 0.18f), juce::Colours::transparentWhite);
 }
 
 //==============================================================================
@@ -373,40 +661,11 @@ void MorphPadComponent::rebuildScopeCache()
         g.setGradientFill (refl);
         g.fillPath (reflection);
 
-        // Fine precision crosshair grid (10% opacity)
-        g.setColour (HaloPalette::boneWhite.withAlpha (0.10f));
-        for (int i = 1; i < 10; ++i)
-        {
-            const float fx = pad.getX() + pad.getWidth() * static_cast<float> (i) / 10.0f;
-            g.fillRect (fx, pad.getY(), 0.7f, pad.getHeight());
-        }
-        for (int i = 1; i < 10; ++i)
-        {
-            const float fy = pad.getY() + pad.getHeight() * static_cast<float> (i) / 10.0f;
-            g.fillRect (pad.getX(), fy, pad.getWidth(), 0.7f);
-        }
+        // The live spectral field owns the grid and edge ticks. The cached
+        // glass layer stays clean so nothing doubles up at 60 fps.
+        g.setColour (HaloPalette::boneWhite.withAlpha (0.05f));
+        g.drawLine (well.getX() + 1.0f, well.getY() + 1.0f, well.getRight() - 1.0f, well.getY() + 1.0f, 1.0f);
 
-        // Stronger centerline and radar rings
-        g.setColour (HaloPalette::boneWhite.withAlpha (0.16f));
-        g.fillRect (pad.getCentreX(), pad.getY(), 0.8f, pad.getHeight());
-        g.fillRect (pad.getX(), pad.getCentreY(), pad.getWidth(), 0.8f);
-
-        g.setColour (HaloPalette::boneWhite.withAlpha (0.12f));
-        for (float frac : { 0.16f, 0.32f, 0.48f })
-        {
-            const float r = pad.getWidth() * frac;
-            g.drawEllipse (pad.getCentreX() - r, pad.getCentreY() - r * 0.72f,
-                           r * 2.0f, r * 1.44f, 0.8f);
-        }
-
-        // Axis corner labels
-        auto inner = well.reduced (12.0f);
-        g.setFont (HaloType::sans (8.2f, true, 0.14f));
-        g.setColour (HaloPalette::dimText);
-        g.drawText ("BRIGHT",          inner.withTrimmedTop (20.0f), juce::Justification::topLeft);
-        g.drawText ("CRYSTAL / CHIME", inner.withTrimmedTop (20.0f), juce::Justification::topRight);
-        g.drawText ("SILK / WARM",     inner.withTrimmedBottom (8.0f), juce::Justification::bottomLeft);
-        g.drawText ("HALO SHIMMER",    inner.withTrimmedBottom (8.0f), juce::Justification::bottomRight);
     }
 
     // Glass edge highlight / corner ticks

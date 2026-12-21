@@ -58,26 +58,48 @@ void FlexPackBrowserComponent::paint (juce::Graphics& g)
         if (artImg.isValid())
             g.drawImage (artImg, artRect, juce::RectanglePlacement::fillDestination);
 
-        // Dark editorial scrim over artwork bottom
-        juce::ColourGradient scrim (juce::Colour (0x00101215), artRect.getX(), artRect.getY() + 40.0f,
-                                     juce::Colour (0xF20B0C0E), artRect.getX(), artRect.getBottom(), false);
+        // Deeper editorial scrim for flagship card typography.
+        juce::ColourGradient scrim (juce::Colour (0x00101215), artRect.getX(), artRect.getY() + 46.0f,
+                                     juce::Colour (0xFA08090B), artRect.getX(), artRect.getBottom(), false);
         g.setGradientFill (scrim);
         g.fillRect (artRect);
 
-        g.setFont (HaloType::sans (8.0f, true, 0.16f));
+        g.setFont (HaloType::sans (7.6f, true, 0.20f));
+        g.setColour (HaloPalette::amberGold.withAlpha (0.92f));
+        g.drawText ("HALO  //  SCORING COLLECTION", 18, 82, 166, 12, juce::Justification::left);
+
+        const bool hasPreset = selectedIndex >= 0 && selectedIndex < static_cast<int> (presets.size());
+        const HaloPreset* active = hasPreset ? &presets[static_cast<size_t> (selectedIndex)] : nullptr;
+        juce::String activeName = hasPreset ? active->name : juce::String ("INIT // RAW SAW");
+
+        juce::String numberTag = "00";
+        juce::String title = activeName;
+        if (const int sep = activeName.indexOf ("//"); sep >= 0)
+        {
+            numberTag = activeName.substring (0, sep).trim();
+            title = activeName.substring (sep + 2).trim();
+        }
+
+        g.setFont (HaloType::mono (8.6f, true, 0.04f));
         g.setColour (HaloPalette::amberGold);
-        g.drawText ("HALO  //  SCORING COLLECTION", 18, 84, getWidth() - 36, 12, juce::Justification::left);
+        g.drawText (numberTag, 18, 96, 28, 14, juce::Justification::centredLeft);
 
-        juce::String activeName = (selectedIndex >= 0 && selectedIndex < static_cast<int> (presets.size()))
-                                    ? presets[static_cast<size_t> (selectedIndex)].name
-                                    : "INIT // RAW SAW";
-        g.setFont (HaloType::sans (13.0f, true, 0.02f));
-        g.setColour (HaloPalette::boneWhite);
-        g.drawText (activeName, 18, 98, getWidth() - 36, 18, juce::Justification::left, true);
+        g.setColour (juce::Colours::white.withAlpha (0.16f));
+        g.fillRect (48.0f, 99.0f, 1.0f, 10.0f);
 
-        g.setFont (HaloType::sans (8.0f, false, 0.12f));
-        g.setColour (HaloPalette::mutedText);
-        g.drawText ("DUAL WAVETABLE  /  FDN SHIMMER CLOUD", 18, 118, getWidth() - 36, 12, juce::Justification::left);
+        g.setFont (HaloType::sans (14.2f, true, 0.01f));
+        g.setColour (juce::Colours::white);
+        g.drawText (title, 54, 94, getWidth() - 72, 20, juce::Justification::left, true);
+
+        g.setFont (HaloType::mono (7.6f, true, 0.04f));
+        g.setColour (HaloPalette::mutedText.withAlpha (0.92f));
+        g.drawText (hasPreset ? active->pack : juce::String ("FACTORY"),
+                    artRect.getRight() - 92.0f, 82.0f, 78.0f, 12.0f, juce::Justification::right);
+
+        g.setFont (HaloType::sans (8.2f, false, 0.10f));
+        g.setColour (HaloPalette::boneWhite.withAlpha (0.78f));
+        g.drawText (hasPreset ? active->subtitle : juce::String ("WARM GLASS PAD / FDN CLOUD"),
+                    18, 118, getWidth() - 36, 12, juce::Justification::left, true);
 
         // Inset glass catch-light
         g.setColour (juce::Colours::white.withAlpha (0.08f));

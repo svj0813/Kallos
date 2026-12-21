@@ -90,6 +90,54 @@ StageView::StageView (HaloEngineAudioProcessor& proc, HaloSetlistManager& setlis
     wireLearn (spaceModSlider,    "SPACE_MOD",    "CHORUS");
     wireLearn (spaceDampSlider,   "SPACE_DAMP",   "DAMP");
     wireLearn (airMacroSlider,    "AIR_NOISE",    "AIR");
+
+    // --------------------------------------------------------------------------
+    // Ambient Arp / Chord Engine (compact footer controls)
+    // --------------------------------------------------------------------------
+    arpLabel.setText ("ARP / CHORD", juce::dontSendNotification);
+    arpLabel.setFont (HaloType::mono (6.8f, true, 0.03f));
+    arpLabel.setColour (juce::Label::textColourId, HaloPalette::mutedText);
+    arpLabel.setJustificationType (juce::Justification::centredLeft);
+    addAndMakeVisible (arpLabel);
+
+    auto setupBox = [this] (juce::ComboBox& box)
+    {
+        box.getProperties().set ("haloStyle", "arp");
+        box.setJustificationType (juce::Justification::centredLeft);
+        addAndMakeVisible (box);
+    };
+
+    arpModeBox.addItemList ({ "OFF", "CHORD", "UP", "DOWN", "U/D", "CASCADE" }, 1);
+    arpRateBox.addItemList ({ "1/4", "1/8", "1/8D", "1/16" }, 1);
+    arpVoicingBox.addItemList ({ "OCT", "5TH", "SUS2" }, 1);
+    setupBox (arpModeBox);
+    setupBox (arpRateBox);
+    setupBox (arpVoicingBox);
+
+    arpModeBox.setTooltip ("Arp/Chord mode (scale-locked to KEY)");
+    arpRateBox.setTooltip ("Arp rate (host-synced; 120 BPM fallback)");
+    arpVoicingBox.setTooltip ("Chord/arp voicing");
+    arpStrumSlider.setTooltip ("Strum / humanize spread (ms)");
+
+    arpStrumSlider.setSliderStyle (juce::Slider::LinearHorizontal);
+    arpStrumSlider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 28, 18);
+    arpStrumSlider.setColour (juce::Slider::trackColourId, HaloPalette::amberGold);
+    arpStrumSlider.setColour (juce::Slider::thumbColourId, HaloPalette::amberGold);
+    arpStrumSlider.setColour (juce::Slider::textBoxTextColourId, HaloPalette::mutedText);
+    arpStrumSlider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+    arpStrumSlider.setColour (juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
+    addAndMakeVisible (arpStrumSlider);
+
+    arpStrumLabel.setText ("STRM", juce::dontSendNotification);
+    arpStrumLabel.setFont (HaloType::silkscreen (7.2f));
+    arpStrumLabel.setColour (juce::Label::textColourId, HaloPalette::dimText);
+    arpStrumLabel.setJustificationType (juce::Justification::centredRight);
+    addAndMakeVisible (arpStrumLabel);
+
+    arpModeAtt    = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (audioProcessor.apvts, "ARP_MODE", arpModeBox);
+    arpRateAtt    = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (audioProcessor.apvts, "ARP_RATE", arpRateBox);
+    arpVoicingAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (audioProcessor.apvts, "ARP_VOICING", arpVoicingBox);
+    arpStrumAtt   = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (audioProcessor.apvts, "ARP_STRUM_MS", arpStrumSlider);
 }
 
 void StageView::resized()
@@ -124,8 +172,18 @@ void StageView::resized()
     // Setlist controls live in the footer bottom row (window coords y=577..603).
     // The StageView spans the full content area, so we position them relative to it.
     // Window offset for this component is y=58, so window y=577 => local y=519.
-    prevSongButton.setBounds   (8,   519, 74, 25);
-    nextSongButton.setBounds   (86,  519, 74, 25);
+    prevSongButton.setBounds   (8,   519, 62, 25);
+    nextSongButton.setBounds   (72,  519, 62, 25);
+
+    // Compact ARP / CHORD pill dock: lives between transport and setlist LCD,
+    // clear of KEY/OCT/DRONE/SWELL above and pinned patch controls at right.
+    arpLabel.setBounds         (142, 520, 52, 22);
+    arpModeBox.setBounds       (196, 520, 96, 22);
+    arpRateBox.setBounds       (296, 520, 44, 22);
+    arpVoicingBox.setBounds    (344, 520, 60, 22);
+    arpStrumLabel.setBounds    (408, 520, 22, 22);
+    arpStrumSlider.setBounds   (432, 520, 50, 22);
+
     addSongButton.setBounds    (744, 519, 86, 25);
     removeSongButton.setBounds (836, 519, 82, 25);
 }
@@ -157,25 +215,62 @@ void StageView::paint (juce::Graphics& g)
     HaloUi::drawEtchedHorizontalSeam (g, 516.0f, footerRect.getX() + 8.0f, footerRect.getRight() - 8.0f);
 
     g.setFont (HaloType::silkscreen (9.0f));
-    g.setColour (HaloPalette::mutedText);
+    g.setColour (HaloPalette::boneWhite.withAlpha (0.82f));
     g.drawText ("KEY", 14, 487, 30, 26, juce::Justification::left);
     g.drawText ("OCT", 498, 487, 28, 26, juce::Justification::left);
 
-    // Setlist LCD display (window 188,577,564,25 => local 172,519,564,25)
-    auto setlistWell = juce::Rectangle<float> (172.0f, 519.0f, 564.0f, 25.0f);
+    // Machined recesses under each of the 8 macro encoders.
+    const int knobColW = getWidth() / 8;
+    const int knobW = 84;
+    const int knobOffset = (knobColW - knobW) / 2;
+    for (int c = 0; c < 8; ++c)
+    {
+        auto well = juce::Rectangle<float> (static_cast<float> (c * knobColW + knobOffset - 5), 397.0f,
+                                             static_cast<float> (knobW + 10), 74.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.58f));
+        g.fillRoundedRectangle (well.expanded (1.0f), 5.0f);
+        juce::ColourGradient wg (juce::Colour (0xff0B0D10), well.getX(), well.getY(),
+                                 juce::Colour (0xff15181D), well.getX(), well.getBottom(), false);
+        g.setGradientFill (wg);
+        g.fillRoundedRectangle (well, 4.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.06f));
+        g.fillRect (well.getX() + 3.0f, well.getY() + 0.7f, well.getWidth() - 6.0f, 1.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.drawRoundedRectangle (well.reduced (0.5f), 4.0f, 1.0f);
+    }
+
+    // ARP / CHORD pill dock: brushed bezel, recessed face, amber status pip.
+    {
+        auto pill = juce::Rectangle<float> (138.0f, 517.0f, 348.0f, 29.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.fillRoundedRectangle (pill.translated (0.0f, 1.5f), 7.0f);
+        juce::ColourGradient pg (juce::Colour (0xff2B3038), pill.getX(), pill.getY(),
+                                 juce::Colour (0xff12151A), pill.getX(), pill.getBottom(), false);
+        g.setGradientFill (pg);
+        g.fillRoundedRectangle (pill, 7.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.10f));
+        g.fillRect (pill.getX() + 5.0f, pill.getY() + 0.7f, pill.getWidth() - 10.0f, 1.0f);
+        g.setColour (juce::Colour (0xff080A0D));
+        g.drawRoundedRectangle (pill.reduced (0.5f), 7.0f, 1.0f);
+        HaloUi::drawJewel (g, pill.getCentreX(), pill.getBottom() + 0.5f, 2.0f, true);
+    }
+
+    // Setlist LCD now sits clear of the ARP dock.
+    auto setlistWell = juce::Rectangle<float> (494.0f, 519.0f, 242.0f, 25.0f);
     HaloUi::drawOledWell (g, setlistWell, 2.5f);
 
     if (hasSong)
     {
-        g.setFont (HaloType::mono (9.4f, true, 0.03f));
+        g.setFont (HaloType::mono (8.4f, true, 0.02f));
         g.setColour (HaloPalette::boneWhite);
-        g.drawText (songBadgeText, setlistWell, juce::Justification::centred, true);
+        g.drawText (songBadgeText, setlistWell.reduced (4.0f, 1.0f), juce::Justification::centred, true);
     }
     else
     {
-        g.setFont (HaloType::mono (9.0f, false, 0.05f));
+        g.setFont (HaloType::mono (7.8f, false, 0.03f));
         g.setColour (HaloPalette::dimText);
-        g.drawText ("SETLIST EMPTY  //  PIN A PATCH TO BEGIN", setlistWell, juce::Justification::centred);
+        g.drawText ("SETLIST EMPTY // PIN PATCH", setlistWell.reduced (4.0f, 1.0f),
+                    juce::Justification::centred, true);
     }
 }
 

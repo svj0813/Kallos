@@ -5,9 +5,15 @@
 #include <cmath>
 
 // ==============================================================================
-// HALO ENGINE - VALHALLA SUPERMASSIVE-INSPIRED 8-CHANNEL MODULATED FDN TANK
-// Pre-Delay -> 4-Stage Allpass Cloud Diffuser -> 8-Tap Hadamard Modulated FDN
-// -> In-Loop Dual-Pitch Shimmer (+12 Oct & +19 Fifth) + Analog Tape Saturation
+// HALO ENGINE - 8-CHANNEL HADAMARD FDN SHIMMER TANK (studio-grade)
+// - 8 mutually-prime modulated delay lines (Lagrange3rd), SIZE-scaled
+// - Quadrature LFO tap modulation (subtle, de-correlated)
+// - Energy-preserving 8x8 Fast Walsh-Hadamard mixing (1/sqrt(8))
+// - Per-line 1-pole HF damping (DAMP) + feedback gain (SPACE/decay)
+// - In-loop dual-tap Hann-windowed granular shimmer (+12 st, +7 st)
+// - DC-blocking HP (~15 Hz) + soft-knee safety limiter inside feedback loop
+// - Pre-allocated 120 Hz TPT high-pass on the wet return for low-end clarity
+// Real-time safe: all buffers/delay lines pre-allocated in prepare().
 // ==============================================================================
 class SupermassiveTank
 {
@@ -16,54 +22,86 @@ public:
 
     void prepare (double newSampleRate)
     {
-        sampleRate = newSampleRate;
+        sampleRate = newSampleRate > 0.0 ? newSampleRate : 44100.0;
         const double srScale = sampleRate / 44100.0;
 
         // Pre-delay buffer (up to 150 ms)
-        int preDelaySize = static_cast<int> (sampleRate * 0.15) + 8;
+        const int preDelaySize = static_cast<int> (sampleRate * 0.15) + 8;
         preDelayL.assign (static_cast<size_t> (preDelaySize), 0.0f);
         preDelayR.assign (static_cast<size_t> (preDelaySize), 0.0f);
         preWriteIdx = 0;
 
-        // 4-Stage Cascaded Allpass Diffusers (coprime lengths for zero metallic flutter)
+        // 4-Stage cascaded allpass diffusers (coprime lengths)
         static constexpr std::array<int, 4> apBaseL { 241, 419, 683, 1031 };
         static constexpr std::array<int, 4> apBaseR { 263, 449, 719, 1069 };
-
         for (int i = 0; i < 4; ++i)
         {
-            int lenL = static_cast<int> (apBaseL[static_cast<size_t> (i)] * srScale) + 4;
-            int lenR = static_cast<int> (apBaseR[static_cast<size_t> (i)] * srScale) + 4;
+            const int lenL = static_cast<int> (static_cast<double> (apBaseL[static_cast<size_t> (i)]) * srScale) + 4;
+            const int lenR = static_cast<int> (static_cast<double> (apBaseR[static_cast<size_t> (i)]) * srScale) + 4;
             allpassL[static_cast<size_t> (i)].buf.assign (static_cast<size_t> (lenL), 0.0f);
             allpassR[static_cast<size_t> (i)].buf.assign (static_cast<size_t> (lenR), 0.0f);
             allpassL[static_cast<size_t> (i)].idx = 0;
             allpassR[static_cast<size_t> (i)].idx = 0;
         }
 
-        // 8-Channel Coprime Modulated FDN Delay Lines (29 ms to 134 ms)
+        // 8 mutually-prime FDN delay lengths (ms). Scaled by SIZE at runtime.
         static constexpr std::array<double, numLines> fdnMs {
-            29.3, 37.9, 47.7, 59.1, 73.3, 89.7, 109.3, 133.9
+            29.0, 37.0, 47.0, 59.0, 73.0, 89.0, 107.0, 131.0
         };
 
+        juce::dsp::ProcessSpec spec;
+        spec.sampleRate = sampleRate;
+        spec.maximumBlockSize = 1;
+        spec.numChannels = 1;
+
+        // Wet-return clarity filter: a Butterworth 12 dB/oct TPT high-pass that
+        // keeps dense SPACE + SHIMMER tails out of the monitor low end. State is
+        // allocated here and in the pre-allocated voice buffers, never in process.
+        returnHpL.prepare (spec);
+        returnHpR.prepare (spec);
+        returnHpL.setType (juce::dsp::StateVariableTPTFilterType::highpass);
+        returnHpR.setType (juce::dsp::StateVariableTPTFilterType::highpass);
+        returnHpL.setCutoffFrequency (120.0f);
+        returnHpR.setCutoffFrequency (120.0f);
+        returnHpL.setResonance (0.70710678f);
+        returnHpR.setResonance (0.70710678f);
+        returnHpL.reset();
+        returnHpR.reset();
+
+        const float maxSizeScale = 1.60f; // headroom for SIZE scaling + modulation excursion
         for (int c = 0; c < numLines; ++c)
         {
-            baseDelaySamples[static_cast<size_t> (c)] = static_cast<float> ((fdnMs[static_cast<size_t> (c)] * 0.001) * sampleRate);
-            int maxLen = static_cast<int> (baseDelaySamples[static_cast<size_t> (c)] * 1.45f) + 64;
-            fdnBuffers[static_cast<size_t> (c)].assign (static_cast<size_t> (maxLen), 0.0f);
-            fdnWriteIdx[static_cast<size_t> (c)] = 0;
-            lfoPhases[static_cast<size_t> (c)] = static_cast<double> (c) / static_cast<double> (numLines);
+            baseDelaySamples[static_cast<size_t> (c)] =
+                static_cast<float> ((fdnMs[static_cast<size_t> (c)] * 0.001) * sampleRate);
+            const int maxDelaySamples = static_cast<int> (baseDelaySamples[static_cast<size_t> (c)] * maxSizeScale) + 96;
+
+            fdnDelays[static_cast<size_t> (c)].prepare (spec);
+            fdnDelays[static_cast<size_t> (c)].setMaximumDelayInSamples (maxDelaySamples);
+            fdnDelays[static_cast<size_t> (c)].reset();
+            // Prime the delay with a safe initial length.
+            fdnDelays[static_cast<size_t> (c)].setDelay (juce::jlimit (4.0f,
+                static_cast<float> (maxDelaySamples - 4), baseDelaySamples[static_cast<size_t> (c)]));
+
+            // Quadrature phase relationship across taps (90-deg steps, de-correlated).
+            lfoPhases[static_cast<size_t> (c)] = static_cast<double> (c) * 0.25;
+            lfoPhases[static_cast<size_t> (c)] -= std::floor (lfoPhases[static_cast<size_t> (c)]);
+
             dampState[static_cast<size_t> (c)] = 0.0f;
-            hpState[static_cast<size_t> (c)] = 0.0f;
+            dcState[static_cast<size_t> (c)] = 0.0f;
+            dcX1[static_cast<size_t> (c)] = 0.0f;
         }
 
-        // Dual-Head Granular Shimmer Buffers (Octave +12 & Fifth+Octave +19)
-        int shimLen = static_cast<int> (sampleRate * 0.11);
-        shimBufL.assign (static_cast<size_t> (shimLen), 0.0f);
-        shimBufR.assign (static_cast<size_t> (shimLen), 0.0f);
+        // Dual-tap granular shimmer buffers (pre-allocated, no alloc in process).
+        // Needs to be long enough for +7 st (slower read advance) Hann grains.
+        const int shimLen = static_cast<int> (sampleRate * 0.14) + 16;
+        shimBuf.assign (static_cast<size_t> (shimLen), 0.0f);
         shimWriteIdx = 0;
         shimPhaseOct = 0.0f;
         shimPhaseFifth = 0.0f;
-        shimToneL = 0.0f;
-        shimToneR = 0.0f;
+        shimmerLp = 0.0f;
+
+        lastFeedbackL = 0.0f;
+        lastFeedbackR = 0.0f;
         sideLowState = 0.0f;
     }
 
@@ -71,195 +109,210 @@ public:
     {
         std::fill (preDelayL.begin(), preDelayL.end(), 0.0f);
         std::fill (preDelayR.begin(), preDelayR.end(), 0.0f);
-        for (int i = 0; i < 4; ++i)
-        {
-            std::fill (allpassL[static_cast<size_t> (i)].buf.begin(), allpassL[static_cast<size_t> (i)].buf.end(), 0.0f);
-            std::fill (allpassR[static_cast<size_t> (i)].buf.begin(), allpassR[static_cast<size_t> (i)].buf.end(), 0.0f);
-        }
+        for (auto& ap : allpassL) { std::fill (ap.buf.begin(), ap.buf.end(), 0.0f); ap.idx = 0; }
+        for (auto& ap : allpassR) { std::fill (ap.buf.begin(), ap.buf.end(), 0.0f); ap.idx = 0; }
+
         for (int c = 0; c < numLines; ++c)
         {
-            std::fill (fdnBuffers[static_cast<size_t> (c)].begin(), fdnBuffers[static_cast<size_t> (c)].end(), 0.0f);
+            fdnDelays[static_cast<size_t> (c)].reset();
             dampState[static_cast<size_t> (c)] = 0.0f;
-            hpState[static_cast<size_t> (c)] = 0.0f;
+            dcState[static_cast<size_t> (c)] = 0.0f;
+            dcX1[static_cast<size_t> (c)] = 0.0f;
         }
-        std::fill (shimBufL.begin(), shimBufL.end(), 0.0f);
-        std::fill (shimBufR.begin(), shimBufR.end(), 0.0f);
-        shimToneL = 0.0f;
-        shimToneR = 0.0f;
+
+        std::fill (shimBuf.begin(), shimBuf.end(), 0.0f);
+        shimWriteIdx = 0;
+        shimPhaseOct = 0.0f;
+        shimPhaseFifth = 0.0f;
+        shimmerLp = 0.0f;
+        lastFeedbackL = 0.0f;
+        lastFeedbackR = 0.0f;
         sideLowState = 0.0f;
+        returnHpL.reset();
+        returnHpR.reset();
     }
 
     // Parameters:
-    // decay:     0.0 -> 1.0 (feedback energy, up to infinite cloud sustain)
-    // warp:      0.0 -> 1.0 (allpass diffusion & delay density: tight echo -> huge cloud bloom)
-    // modDepth:  0.0 -> 1.0 (chorus/ensemble pitch drift inside FDN tank)
-    // shimmer:   0.0 -> 1.0 (in-loop +12 & +19 octave shimmer injection)
-    // highDamp:  0.0 -> 1.0 (air absorption high-frequency damping)
+    // decay:     0.0 -> 1.0 (SPACE / feedback energy)
+    // warp:      0.0 -> 1.0 (SIZE / delay scaling & diffusion)
+    // modDepth:  0.0 -> 1.0 (CHORUS/mod / LFO tap modulation depth)
+    // shimmer:   0.0 -> 1.0 (+12 & +7 shimmer injection)
+    // highDamp:  0.0 -> 1.0 (DAMP / HF absorption)
     // width:     0.0 -> 1.0 (stereo spread)
     void processSample (float inL, float inR, float& outL, float& outR,
                         float decay, float warp, float modDepth,
                         float shimmer, float highDamp, float width) noexcept
     {
         const int preLen = static_cast<int> (preDelayL.size());
+        if (preLen <= 0 || shimBuf.empty())
+        {
+            outL = 0.0f; outR = 0.0f;
+            return;
+        }
+
+        // --- Pre-delay (scaled subtly by SIZE/warp) ---
         preDelayL[static_cast<size_t> (preWriteIdx)] = inL;
         preDelayR[static_cast<size_t> (preWriteIdx)] = inR;
 
-        // Warp scales pre-delay subtly (12ms -> 55ms) for grand cathedral depth
-        float preDelaySamples = (0.012f + warp * 0.043f) * static_cast<float> (sampleRate);
-        int preReadIdx = (preWriteIdx - static_cast<int> (preDelaySamples) + preLen) % preLen;
+        const float preDelaySamples = (0.012f + juce::jlimit (0.0f, 1.0f, warp) * 0.043f)
+                                      * static_cast<float> (sampleRate);
+        int preReadIdx = preWriteIdx - static_cast<int> (preDelaySamples);
+        while (preReadIdx < 0) preReadIdx += preLen;
+        preReadIdx %= preLen;
         float diffL = preDelayL[static_cast<size_t> (preReadIdx)];
         float diffR = preDelayR[static_cast<size_t> (preReadIdx)];
         preWriteIdx = (preWriteIdx + 1) % preLen;
 
-        // 1. 4-Stage Allpass Diffuser Network (Supermassive cloud smearing)
-        float apCoeff = 0.42f + warp * 0.30f; // 0.42 (clear) -> 0.72 (dense velvet cloud)
+        // --- 4-stage allpass diffuser (cloud smearing) ---
+        const float apCoeff = 0.42f + juce::jlimit (0.0f, 1.0f, warp) * 0.30f;
         for (int i = 0; i < 4; ++i)
         {
             diffL = processAllpass (allpassL[static_cast<size_t> (i)], diffL, apCoeff);
             diffR = processAllpass (allpassR[static_cast<size_t> (i)], diffR, apCoeff);
         }
 
-        // 2. Dual-Pitch Granular Shimmer (+12 Octave & +19 Fifth+Octave)
-        const int shimLen = static_cast<int> (shimBufL.size());
-        shimBufL[static_cast<size_t> (shimWriteIdx)] = diffL + lastFeedbackL * 0.32f;
-        shimBufR[static_cast<size_t> (shimWriteIdx)] = diffR + lastFeedbackR * 0.32f;
-
-        // Offset grain phases decorrelate the octave bloom. The mid component
-        // stays correlated so a mono sum keeps the shimmer instead of cancelling it.
-        float phaseOctR = shimPhaseOct + 0.21f;
-        if (phaseOctR >= 1.0f) phaseOctR -= 1.0f;
-        float phaseFifthR = shimPhaseFifth + 0.37f;
-        if (phaseFifthR >= 1.0f) phaseFifthR -= 1.0f;
-
-        float octL = readPitchShifter (shimBufL, shimWriteIdx, shimPhaseOct);
-        float octR = readPitchShifter (shimBufR, shimWriteIdx, phaseOctR);
-        float fifthL = readPitchShifter (shimBufL, shimWriteIdx, shimPhaseFifth);
-        float fifthR = readPitchShifter (shimBufR, shimWriteIdx, phaseFifthR);
-
-        shimWriteIdx = (shimWriteIdx + 1) % shimLen;
-        shimPhaseOct += 1.0f / static_cast<float> (shimLen);
-        if (shimPhaseOct >= 1.0f) shimPhaseOct -= 1.0f;
-
-        // +19 semitones (octave + fifth = 2.9966x speed -> +1.9966x read advance)
-        shimPhaseFifth += 1.9966f / static_cast<float> (shimLen);
-        if (shimPhaseFifth >= 1.0f) shimPhaseFifth -= 1.0f;
-
-        // Tape-warm shimmer: roll off upper partials before they re-enter the feedback loop.
-        const float shimHfCoeff = juce::jlimit (0.12f, 0.48f, 0.46f - highDamp * 0.26f);
-        const float rawShimLIn = (octL * 0.72f + fifthL * 0.28f) * shimmer * 0.54f;
-        const float rawShimRIn = (octR * 0.72f + fifthR * 0.28f) * shimmer * 0.54f;
-        shimToneL += shimHfCoeff * (rawShimLIn - shimToneL);
-        shimToneR += shimHfCoeff * (rawShimRIn - shimToneR);
-        float rawShimL = shimToneL;
-        float rawShimR = shimToneR;
-        float shimMid  = 0.5f * (rawShimL + rawShimR);
-        float shimSide = 0.5f * (rawShimL - rawShimR);
-        float bloom    = 0.70f + 0.90f * juce::jlimit (0.0f, 1.0f, width);
-        float shimSigL = shimMid + shimSide * bloom;
-        float shimSigR = shimMid - shimSide * bloom;
-
-        // 3. Read 8 Modulated FDN Delay Lines with Linear Interpolation
+        // --- Read 8 modulated FDN delay lines (Lagrange3rd) ---
         std::array<float, numLines> lineOut {};
-        const double lfoRateBase = 0.28 / sampleRate;
-        const float modExcursion = (1.5f + modDepth * 26.0f) * static_cast<float> (sampleRate / 44100.0);
-        const float sizeScale    = 0.78f + warp * 0.48f;
+        const double lfoRateBase = 0.26 / sampleRate; // slow, musical
+        const float modExcursion = (1.2f + juce::jlimit (0.0f, 1.0f, modDepth) * 18.0f)
+                                   * static_cast<float> (sampleRate / 44100.0);
+        const float sizeScale = 0.78f + juce::jlimit (0.0f, 1.0f, warp) * 0.52f; // SIZE
 
         for (int c = 0; c < numLines; ++c)
         {
-            lfoPhases[static_cast<size_t> (c)] += lfoRateBase * (1.0 + 0.17 * c);
+            auto& delay = fdnDelays[static_cast<size_t> (c)];
+            const int maxDelay = delay.getMaximumDelayInSamples();
+
+            // Quadrature LFO tap modulation: adjacent lines in quadrature (sin/cos relationship).
+            const double phaseInc = lfoRateBase * (1.0 + 0.13 * static_cast<double> (c));
+            lfoPhases[static_cast<size_t> (c)] += phaseInc;
             if (lfoPhases[static_cast<size_t> (c)] >= 1.0)
                 lfoPhases[static_cast<size_t> (c)] -= 1.0;
 
-            float lfoVal = static_cast<float> (std::sin (lfoPhases[static_cast<size_t> (c)] * juce::MathConstants<double>::twoPi));
+            const double phase = lfoPhases[static_cast<size_t> (c)] * juce::MathConstants<double>::twoPi;
+            // Quadrature pair: even lines use sin, odd lines use cos (90 deg offset).
+            const float lfoVal = (c % 2 == 0)
+                ? static_cast<float> (std::sin (phase))
+                : static_cast<float> (std::cos (phase));
+
             float delaySamps = baseDelaySamples[static_cast<size_t> (c)] * sizeScale + lfoVal * modExcursion;
+            delaySamps = juce::jlimit (4.0f, static_cast<float> (maxDelay - 4), delaySamps);
 
-            auto& buf = fdnBuffers[static_cast<size_t> (c)];
-            const int bSize = static_cast<int> (buf.size());
-            float readPos = static_cast<float> (fdnWriteIdx[static_cast<size_t> (c)]) - delaySamps;
-            while (readPos < 0.0f) readPos += static_cast<float> (bSize);
-
-            int i0 = static_cast<int> (readPos) % bSize;
-            int i1 = (i0 + 1) % bSize;
-            float frac = readPos - std::floor (readPos);
-            lineOut[static_cast<size_t> (c)] = buf[static_cast<size_t> (i0)] * (1.0f - frac)
-                                             + buf[static_cast<size_t> (i1)] * frac;
+            delay.setDelay (delaySamps);
+            lineOut[static_cast<size_t> (c)] = delay.popSample (0);
         }
 
-        // 4. Orthogonal 8x8 Hadamard Mixing Matrix (Unitary Energy-Preserving Diffusion)
-        // Fast Walsh-Hadamard Transform (O(N log N), zero gain buildup, maximum echo density)
+        // --- Energy-preserving 8x8 Fast Walsh-Hadamard Transform (1/sqrt(8)) ---
         std::array<float, numLines> mixed = lineOut;
-        for (int step = 1; step < numLines; step <<= 1)
-        {
-            for (int i = 0; i < numLines; i += (step << 1))
-            {
-                for (int j = 0; j < step; ++j)
-                {
-                    float a = mixed[static_cast<size_t> (i + j)];
-                    float b = mixed[static_cast<size_t> (i + j + step)];
-                    mixed[static_cast<size_t> (i + j)]        = a + b;
-                    mixed[static_cast<size_t> (i + j + step)] = a - b;
-                }
-            }
-        }
-        // Normalize by 1 / sqrt(8) = 0.35355339f
+        fwht8 (mixed);
+        constexpr float hadamardNorm = 0.35355339059327373f; // 1/sqrt(8)
         for (int c = 0; c < numLines; ++c)
-            mixed[static_cast<size_t> (c)] *= 0.35355339f;
+            mixed[static_cast<size_t> (c)] *= hadamardNorm;
 
-        // 5. Feedback Damping, Low-Cut Mud Removal, Analog Tape Saturation & Write Back
-        // Decay curve mapped smoothly from medium hall (0.72) up to near-infinite bloom (0.985)
-        float fbGain = 0.68f + std::pow (juce::jlimit (0.0f, 1.0f, decay), 0.65f) * 0.305f;
-        // Lower one-pole coefficient = darker tail. DAMP now removes highs decisively,
-        // and long decays darken progressively as energy circulates in the tank.
+        // --- Feedback-loop granular shimmer tap (+12 st & +7 st) from feedback bus ---
+        // Use post-Hadamard feedback bus energy (pre-injection) so harmonics bloom exponentially.
+        float busL = 0.0f;
+        float busR = 0.0f;
+        for (int c = 0; c < numLines; ++c)
+        {
+            if ((c % 2) == 0) busL += mixed[static_cast<size_t> (c)];
+            else              busR += mixed[static_cast<size_t> (c)];
+        }
+        busL *= 0.25f;
+        busR *= 0.25f;
+        const float shimmerTap = 0.5f * (busL + busR);
+
+        // Write shimmer source into buffer (feedback bus tap).
+        const int shimLen = static_cast<int> (shimBuf.size());
+        shimBuf[static_cast<size_t> (shimWriteIdx)] = shimmerTap;
+
+        // Dual-tap Hann-windowed granular pitch shifters.
+        const float octUp    = readGrainHann (shimBuf, shimWriteIdx, shimPhaseOct);    // +12 st
+        const float fifthUp  = readGrainHann (shimBuf, shimWriteIdx, shimPhaseFifth);  // +7 st
+
+        // Advance grain phases. increment = (ratio - 1) / grainSize
+        const float grainSize = static_cast<float> (shimLen);
+        const float incOct   = (2.0f - 1.0f) / grainSize;               // +12 semitones = 2.0x
+        const float incFifth = (1.4983070768766815f - 1.0f) / grainSize; // +7 semitones
+
+        shimPhaseOct += incOct;
+        if (shimPhaseOct >= 1.0f) shimPhaseOct -= 1.0f;
+        shimPhaseFifth += incFifth;
+        if (shimPhaseFifth >= 1.0f) shimPhaseFifth -= 1.0f;
+
+        shimWriteIdx = (shimWriteIdx + 1) % shimLen;
+
+        // Tone-control the shimmer send (keeps bloom smooth/dark) then level by SHIMMER.
+        const float shimAmt = juce::jlimit (0.0f, 1.0f, shimmer);
+        const float shimRaw = (octUp * 0.68f + fifthUp * 0.52f) * shimAmt * 0.45f;
+        const float shimLpCoeff = juce::jlimit (0.05f, 0.45f, 0.34f - juce::jlimit (0.0f, 1.0f, highDamp) * 0.20f);
+        shimmerLp += shimLpCoeff * (shimRaw - shimmerLp);
+        const float shimmerInject = shimmerLp;
+
+        // --- Per-line damping, DC block, safety limit, feedback write ---
+        const float fbGain = 0.68f + std::pow (juce::jlimit (0.0f, 1.0f, decay), 0.65f) * 0.305f; // SPACE
         const float dampNorm = juce::jlimit (0.0f, 1.0f, highDamp);
-        float dampCoeff = juce::jlimit (0.025f, 0.55f,
-                                        0.52f * std::exp (-2.6f * dampNorm)
-                                        * (1.0f - 0.35f * juce::jlimit (0.0f, 1.0f, decay)));
+        const float dampCoeff = juce::jlimit (0.02f, 0.62f,
+                                              0.56f * std::exp (-2.8f * dampNorm)
+                                              * (1.0f - 0.35f * juce::jlimit (0.0f, 1.0f, decay)));
+
+        // ~15 Hz DC-blocking high-pass (1-pole) coefficient.
+        const float dcR = std::exp (-juce::MathConstants<float>::twoPi * 15.0f / static_cast<float> (sampleRate));
+        const float dcCoeff = juce::jlimit (0.90f, 0.9999f, dcR);
 
         float sumL = 0.0f;
         float sumR = 0.0f;
 
         for (int c = 0; c < numLines; ++c)
         {
-            // One-pole lowpass air absorption inside feedback loop
-            float x = mixed[static_cast<size_t> (c)] * fbGain;
-            dampState[static_cast<size_t> (c)] += dampCoeff * (x - dampState[static_cast<size_t> (c)]);
-            float damped = dampState[static_cast<size_t> (c)];
+            const size_t idx = static_cast<size_t> (c);
 
-            // Gentle 65Hz highpass inside feedback loop so infinite tails never turn muddy
-            hpState[static_cast<size_t> (c)] += 0.009f * (damped - hpState[static_cast<size_t> (c)]);
-            float cleanTail = damped - hpState[static_cast<size_t> (c)];
+            // HF damping (one-pole lowpass in feedback loop)
+            const float x = mixed[idx] * fbGain;
+            dampState[idx] += dampCoeff * (x - dampState[idx]);
+            float damped = dampState[idx];
 
-            // Warm analog tape soft-clipper inside loop
-            float saturated = std::tanh (cleanTail * 1.15f) / 1.15f;
+            // 1-pole DC-blocking HP (~15 Hz) inside feedback loop
+            const float dcOut = damped - dcX1[idx] + dcCoeff * dcState[idx];
+            dcX1[idx] = damped;
+            dcState[idx] = juce::jlimit (-2.0f, 2.0f, dcOut); // denormal/overflow guard
+            const float clean = dcState[idx];
 
-            // Inject stereo input + shimmer into alternating FDN channels
-            float inject = (c % 2 == 0) ? (diffL * 0.35f + shimSigL * 0.34f)
-                                        : (diffR * 0.35f + shimSigR * 0.34f);
+            // Soft-knee safety limiter (no blow-up / DC accumulation at high SPACE+SHIMMER)
+            const float limited = std::tanh (juce::jlimit (-4.0f, 4.0f, clean * 1.15f));
 
-            auto& buf = fdnBuffers[static_cast<size_t> (c)];
-            const int bSize = static_cast<int> (buf.size());
-            buf[static_cast<size_t> (fdnWriteIdx[static_cast<size_t> (c)])] = saturated + inject;
-            fdnWriteIdx[static_cast<size_t> (c)] = (fdnWriteIdx[static_cast<size_t> (c)] + 1) % bSize;
+            // Inject diffused stereo input + shimmer into alternating lines.
+            // Shimmer is injected into the feedback/matrix path so it blooms exponentially.
+            const float inject = ((c % 2) == 0)
+                ? (diffL * 0.34f + shimmerInject * 0.38f)
+                : (diffR * 0.34f + shimmerInject * 0.38f);
 
-            if (c % 2 == 0) sumL += lineOut[static_cast<size_t> (c)];
-            else            sumR += lineOut[static_cast<size_t> (c)];
+            const float toWrite = juce::jlimit (-4.0f, 4.0f, limited + inject);
+            fdnDelays[idx].pushSample (0, toWrite);
+
+            if ((c % 2) == 0) sumL += lineOut[idx];
+            else              sumR += lineOut[idx];
         }
 
         sumL *= 0.45f;
         sumR *= 0.45f;
 
+        // 120 Hz wet-return high-pass: removes the low-end mud that accumulates
+        // when SPACE and SHIMMER are both driven hard, before width processing.
+        sumL = returnHpL.processSample (0, sumL);
+        sumR = returnHpR.processSample (0, sumR);
+
         lastFeedbackL = sumL;
         lastFeedbackR = sumR;
 
-        // Mid stays full-level and receives the tank's low end. Side highs carry
-        // the width, capped at unity so the image never flips or cancels in mono.
-        float mid  = 0.5f * (sumL + sumR);
-        float side = 0.5f * (sumL - sumR);
+        // Stereo width: preserve mono-compatible mid, spread high side.
+        const float mid  = 0.5f * (sumL + sumR);
+        const float side = 0.5f * (sumL - sumR);
         const float bassCoeff = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 170.0f
                                                  / static_cast<float> (sampleRate));
         sideLowState += bassCoeff * (side - sideLowState);
-        float sideHigh = (side - sideLowState) * (0.35f + 0.75f * juce::jlimit (0.0f, 1.0f, width));
-        float warmMid = mid + sideLowState * 0.16f;
+        const float sideHigh = (side - sideLowState) * (0.35f + 0.75f * juce::jlimit (0.0f, 1.0f, width));
+        const float warmMid = mid + sideLowState * 0.16f;
         outL = warmMid + sideHigh;
         outR = warmMid - sideHigh;
     }
@@ -274,32 +327,69 @@ private:
     static inline float processAllpass (AllpassStage& ap, float input, float coeff) noexcept
     {
         const int len = static_cast<int> (ap.buf.size());
-        float bufOut = ap.buf[static_cast<size_t> (ap.idx)];
-        float out = -input * coeff + bufOut;
-        ap.buf[static_cast<size_t> (ap.idx)] = input + bufOut * coeff;
-        ap.idx = (ap.idx + 1) % len;
+        if (len <= 0) return input;
+        const int idx = ap.idx % len;
+        const float bufOut = ap.buf[static_cast<size_t> (idx)];
+        const float out = -input * coeff + bufOut;
+        ap.buf[static_cast<size_t> (idx)] = juce::jlimit (-4.0f, 4.0f, input + bufOut * coeff);
+        ap.idx = (idx + 1) % len;
         return out;
     }
 
-    static inline float readPitchShifter (const std::vector<float>& buf, int writeIdx, float phase) noexcept
+    // Dual-tap Hann-windowed granular read (pitch shifter).
+    // phase is [0,1) normalized grain phase; increment controls pitch ratio.
+    static inline float readGrainHann (const std::vector<float>& buf, int writeIdx, float phase) noexcept
     {
         const int len = static_cast<int> (buf.size());
-        float phaseA = phase;
-        float phaseB = std::fmod (phase + 0.5f, 1.0f);
+        if (len < 4)
+            return 0.0f;
 
-        float offsetA = (1.0f - phaseA) * static_cast<float> (len - 2);
-        float offsetB = (1.0f - phaseB) * static_cast<float> (len - 2);
+        const float pA = phase - std::floor (phase);
+        float pB = pA + 0.5f;
+        pB -= std::floor (pB);
 
-        int idxA = (writeIdx - static_cast<int> (offsetA) + len) % len;
-        int idxB = (writeIdx - static_cast<int> (offsetB) + len) % len;
+        // Map phase to read offset behind write head (1 grain window).
+        const float maxOffset = static_cast<float> (len - 4);
+        const float offsetA = (1.0f - pA) * maxOffset;
+        const float offsetB = (1.0f - pB) * maxOffset;
 
-        float winA = std::sin (phaseA * juce::MathConstants<float>::pi);
-        float winB = std::sin (phaseB * juce::MathConstants<float>::pi);
+        auto readLinear = [&] (float offset) -> float
+        {
+            float readPos = static_cast<float> (writeIdx) - offset;
+            while (readPos < 0.0f) readPos += static_cast<float> (len);
+            while (readPos >= static_cast<float> (len)) readPos -= static_cast<float> (len);
+            const int i0 = static_cast<int> (readPos) % len;
+            const int i1 = (i0 + 1) % len;
+            const float frac = readPos - std::floor (readPos);
+            return buf[static_cast<size_t> (i0)] * (1.0f - frac) + buf[static_cast<size_t> (i1)] * frac;
+        };
 
-        return buf[static_cast<size_t> (idxA)] * winA + buf[static_cast<size_t> (idxB)] * winB;
+        // Hann windows for equal-power crossfade between dual taps.
+        const float wA = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * pA);
+        const float wB = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * pB);
+
+        return readLinear (offsetA) * wA + readLinear (offsetB) * wB;
     }
 
     static constexpr int numLines = 8;
+
+    static inline void fwht8 (std::array<float, numLines>& data) noexcept
+    {
+        // In-place Fast Walsh-Hadamard Transform (radix-2), length 8.
+        for (int step = 1; step < numLines; step <<= 1)
+        {
+            for (int i = 0; i < numLines; i += (step << 1))
+            {
+                for (int j = 0; j < step; ++j)
+                {
+                    const float a = data[static_cast<size_t> (i + j)];
+                    const float b = data[static_cast<size_t> (i + j + step)];
+                    data[static_cast<size_t> (i + j)] = a + b;
+                    data[static_cast<size_t> (i + j + step)] = a - b;
+                }
+            }
+        }
+    }
     double sampleRate = 44100.0;
 
     std::vector<float> preDelayL, preDelayR;
@@ -307,21 +397,23 @@ private:
 
     std::array<AllpassStage, 4> allpassL, allpassR;
 
-    std::array<std::vector<float>, numLines> fdnBuffers;
-    std::array<int, numLines> fdnWriteIdx {};
+    std::array<juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Lagrange3rd>, numLines> fdnDelays;
     std::array<float, numLines> baseDelaySamples {};
     std::array<double, numLines> lfoPhases {};
     std::array<float, numLines> dampState {};
-    std::array<float, numLines> hpState {};
+    std::array<float, numLines> dcState {};
+    std::array<float, numLines> dcX1 {};
 
-    std::vector<float> shimBufL, shimBufR;
+    std::vector<float> shimBuf;
     int shimWriteIdx = 0;
     float shimPhaseOct = 0.0f;
     float shimPhaseFifth = 0.0f;
+    float shimmerLp = 0.0f;
 
     float lastFeedbackL = 0.0f;
     float lastFeedbackR = 0.0f;
-    float shimToneL = 0.0f;
-    float shimToneR = 0.0f;
     float sideLowState = 0.0f;
+
+    // Pre-allocated wet-return clarity filters (120 Hz, Butterworth Q).
+    juce::dsp::StateVariableTPTFilter<float> returnHpL, returnHpR;
 };

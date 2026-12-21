@@ -65,6 +65,7 @@ target_sources(HaloEngine
         Source/UI/EngineView.h
         Source/UI/EngineView.cpp
         Source/DSP/SupermassiveTank.h
+        Source/DSP/AmbientArpEngine.h
         Source/DSP/WavetableOsc.h
         Source/DSP/ModFilterEngine.h
         Source/DSP/PresetBank.h

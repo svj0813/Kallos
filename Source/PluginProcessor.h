@@ -3,6 +3,7 @@
 #include "DSP/SupermassiveTank.h"
 #include "DSP/WavetableOsc.h"
 #include "DSP/ModFilterEngine.h"
+#include "DSP/AmbientArpEngine.h"
 #include <array>
 #include <vector>
 #include <atomic>
@@ -54,6 +55,10 @@ public:
     std::atomic<float> outLevelL { 0.0f };
     std::atomic<float> outLevelR { 0.0f };
     std::atomic<float> duckMeter { 0.0f };
+    // Audio-reactive UI telemetry (lock-free reads from UI/GL thread)
+    std::atomic<float> outputRms { 0.0f };
+    std::atomic<int>   activeVoices { 0 };
+    std::atomic<uint32_t> uiAccentArgb { 0xffE5A93Cu }; // active preset/theme tint
 
     // Live telemetry for Synth Tab UI (Modulated WT Positions & Oscilloscope)
     std::atomic<float> liveOscAPos { 0.45f };
@@ -211,6 +216,7 @@ private:
     double chorusLfoPhase = 0.0;
 
     SupermassiveTank supermassiveTank;
+    AmbientArpEngine arpEngine;
 
     float inputEnvelope = 0.0f;
 
