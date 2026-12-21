@@ -16,3 +16,8 @@
 | halo-verify-4 | Build HaloEngine_Standalone with -j 2 | done | exit 0 |
 | halo-glide-3 | 340 ms dip to 0.35 floor + 680 ms preset smoother ramps | done | Source/PluginProcessor.h/.cpp |
 | halo-verify-5 | Build HaloEngine_Standalone with -j 2 | done | exit 0 |
+| halo-ui-modularize-1 | Extract HaloTheme.h and HaloLookAndFeel.h/.cpp from PluginEditor | done | Source/UI/*, CMakeLists.txt, PluginEditor.h |
+| halo-verify-6 | Build HaloEngine_Standalone with -j 2 | done | exit 0 |
+| halo-ui-modularize-2 | Extract MorphPadComponent into Source/UI/MorphPad.h/.cpp | done | CMakeLists.txt, PluginEditor.h |
+| halo-morph-feel-1 | Spring-damped puck ballistics + 20-point luminescent velocity trail at 60 Hz | done | Source/UI/MorphPad.h/.cpp |
+| halo-verify-7 | Build HaloEngine_Standalone with -j 2 | done | exit 0 |

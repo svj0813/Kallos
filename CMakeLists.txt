@@ -41,6 +41,11 @@ target_sources(HaloEngine
         Source/PluginProcessor.h
         Source/PluginEditor.cpp
         Source/PluginEditor.h
+        Source/UI/HaloTheme.h
+        Source/UI/HaloLookAndFeel.h
+        Source/UI/HaloLookAndFeel.cpp
+        Source/UI/MorphPad.h
+        Source/UI/MorphPad.cpp
         Source/DSP/SupermassiveTank.h
         Source/DSP/WavetableOsc.h
         Source/DSP/ModFilterEngine.h
