@@ -556,6 +556,33 @@ void KallosAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         }
     }
     if (! arpSettings.hasPpq) { arpSettings.bpm = 120.0; arpSettings.ppqPosition = 0.0; }
+
+    // Standalone / Drone-driven Arp & Chord Voicing trigger:
+    // When DRONE_ON is enabled and ARP_MODE != OFF, feed the selected DRONE_KEY + DRONE_OCTAVE
+    // root note into AmbientArpEngine so ARP, RATE, and VOICING (OCTAVES / OPEN 5THS / SUS2)
+    // play live even without an external MIDI keyboard.
+    static int sDroneArpNote = -1;
+    const bool droneOnNow = (*apvts.getRawParameterValue ("DRONE_ON") > 0.5f);
+    const int droneOctNow = static_cast<int> (*apvts.getRawParameterValue ("DRONE_OCTAVE"));
+    const int targetDroneMidi = juce::jlimit (24, 96, 36 + droneOctNow * 12 + arpSettings.keyIndex);
+    const bool wantDroneArp = droneOnNow && (arpSettings.mode != AmbientArpEngine::off);
+
+    if (wantDroneArp)
+    {
+        if (sDroneArpNote != targetDroneMidi)
+        {
+            if (sDroneArpNote >= 0)
+                midiMessages.addEvent (juce::MidiMessage::noteOff (1, sDroneArpNote), 0);
+            midiMessages.addEvent (juce::MidiMessage::noteOn (1, targetDroneMidi, (juce::uint8) 96), 0);
+            sDroneArpNote = targetDroneMidi;
+        }
+    }
+    else if (sDroneArpNote >= 0)
+    {
+        midiMessages.addEvent (juce::MidiMessage::noteOff (1, sDroneArpNote), 0);
+        sDroneArpNote = -1;
+    }
+
     juce::MidiBuffer arpProcessed;
     arpEngine.process (midiMessages, arpProcessed, numSamples, arpSettings);
     midiMessages.swapWith (arpProcessed);

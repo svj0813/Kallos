@@ -46,7 +46,7 @@ PluginEditor::PluginEditor (KallosAudioProcessor& p)
     webTabButton.setClickingTogglesState (false);
     addAndMakeVisible (webTabButton);
 
-    stageTabButton.onClick = [this] { setActiveTab (0); };
+    stageTabButton.onClick = [this] { setActiveTab (2); };
     synthTabButton.onClick = [this] { setActiveTab (1); };
     webTabButton.onClick   = [this] { setActiveTab (2); };
 
@@ -670,8 +670,9 @@ void PluginEditor::parentHierarchyChanged()
     {
         if (auto* window = dynamic_cast<juce::DocumentWindow*> (getTopLevelComponent()))
         {
+            window->setTitleBarHeight (0);
             setSize (960, 620);
-            window->centreWithSize (getWidth(), getHeight() + 28);
+            window->centreWithSize (getWidth(), getHeight());
         }
     }
 }
@@ -821,6 +822,37 @@ juce::WebBrowserComponent::Options PluginEditor::makeWebOptions()
             {
                 const int tab = static_cast<int> (args[0]);
                 juce::MessageManager::callAsync ([this, tab] { setActiveTab (tab); });
+            }
+            completion ({});
+        })
+        .withNativeFunction ("openAudioSettings", [this] (const juce::Array<juce::var>&,
+                                                          juce::WebBrowserComponent::NativeFunctionCompletion completion)
+        {
+            juce::MessageManager::callAsync ([]
+            {
+               #if JUCE_MODULE_AVAILABLE_juce_audio_plugin_client
+                if (auto* holder = juce::StandalonePluginHolder::getInstance())
+                    holder->showAudioSettingsDialog();
+               #endif
+            });
+            completion ({});
+        })
+        .withNativeFunction ("setParam", [this] (const juce::Array<juce::var>& args,
+                                                 juce::WebBrowserComponent::NativeFunctionCompletion completion)
+        {
+            if (args.size() >= 2)
+            {
+                const juce::String paramId = args[0].toString();
+                const float normVal = juce::jlimit (0.0f, 1.0f, static_cast<float> (args[1]));
+                juce::MessageManager::callAsync ([this, paramId, normVal]
+                {
+                    if (auto* param = audioProcessor.apvts.getParameter (paramId))
+                    {
+                        param->beginChangeGesture();
+                        param->setValueNotifyingHost (normVal);
+                        param->endChangeGesture();
+                    }
+                });
             }
             completion ({});
         })
