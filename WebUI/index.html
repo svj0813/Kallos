@@ -1,14 +1,341 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#0b0e12" />
-    <title>KALLOS — Ambient Scoring Engine</title>
-  </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/App.tsx"></script>
-  </body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KALLOS — Ambient Scoring Engine</title>
+<style>
+
+:root{
+  --plate:#1b1c1e; --plate-hi:#26272a; --plate-lo:#121314;
+  --ink:#d9d6cf; --ink-2:#8f8d88; --ink-3:#5b5a57;
+  --ember:#e07a35; --steel:#9fb2bf;
+  --cond:'Barlow Condensed','Arial Narrow',sans-serif; --sans:'Barlow',system-ui,sans-serif;
+  --noise:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .07 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:#0b0b0c;color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased;font-feature-settings:"tnum" 1}
+body{display:flex;align-items:center;justify-content:center;min-height:100vh;padding:0;overflow:hidden}
+#fit{width:100%;max-width:960px;position:relative}
+#plugin{position:absolute;top:0;left:0;width:960px;height:620px;transform-origin:0 0;border-radius:12px;overflow:hidden;
+  background:
+    radial-gradient(120% 70% at 50% -10%,rgba(255,236,210,.075),transparent 60%),
+    
+    linear-gradient(180deg,#202124 0%,var(--plate) 30%,#151617 100%);
+  box-shadow:0 0 0 1px #000,0 1px 0 1px rgba(255,255,255,.05) inset,0 30px 70px rgba(0,0,0,.75),0 8px 18px rgba(0,0,0,.5);
+  user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible,[role=slider]:focus-visible{outline:1px solid rgba(224,122,53,.8);outline-offset:3px}
+.abs{position:absolute}
+
+/* screws */
+.screw{position:absolute;width:9px;height:9px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#5a5b5e,#1d1e20 70%);box-shadow:0 1px 0 rgba(255,255,255,.08),inset 0 -1px 1px rgba(0,0,0,.6),0 0 0 1px rgba(0,0,0,.55)}
+.screw::after{content:"";position:absolute;left:1.5px;right:1.5px;top:50%;height:1.2px;margin-top:-.6px;background:#0b0b0c;transform:rotate(var(--r,35deg));box-shadow:0 .5px 0 rgba(255,255,255,.1)}
+
+/* shared hardware */
+.well{background:linear-gradient(180deg,#0e0f10,#141516);border-radius:6px;box-shadow:inset 0 2px 4px rgba(0,0,0,.85),inset 0 0 0 1px rgba(0,0,0,.6),0 1px 0 rgba(255,255,255,.05)}
+.glass{position:relative;background:#0a0b0b;border-radius:5px;overflow:hidden;box-shadow:inset 0 2px 8px rgba(0,0,0,.95),inset 0 0 0 1px rgba(0,0,0,.8),0 1px 0 rgba(255,255,255,.06)}
+.glass::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(165deg,rgba(255,255,255,.06),transparent 38%)}
+.cap{font-family:var(--cond);font-weight:600;font-size:12px;letter-spacing:.12em;color:var(--ink-2);height:28px;padding:0 13px;display:inline-flex;align-items:center;justify-content:center;border-radius:5px;
+  background:linear-gradient(180deg,#2d2e31,#1d1e20);box-shadow:inset 0 1px 0 rgba(255,255,255,.1),inset 0 -1px 0 rgba(0,0,0,.4),0 0 0 1px rgba(0,0,0,.7),0 2px 3px rgba(0,0,0,.5);transition:color .2s,transform .08s,box-shadow .2s}
+.cap:hover{color:var(--ink)}
+.cap:active{transform:translateY(1px);box-shadow:inset 0 1px 2px rgba(0,0,0,.6),0 0 0 1px rgba(0,0,0,.7)}
+.seg{display:inline-flex;padding:3px;gap:2px}
+.seg button{display:inline-flex;align-items:center;white-space:nowrap;font-family:var(--cond);font-weight:600;font-size:12px;letter-spacing:.1em;height:22px;padding:0 9px;border-radius:3px;color:var(--ink-3);transition:color .2s,background .2s,box-shadow .2s}
+.seg button:hover{color:var(--ink-2)}
+.seg button.on,.seg button[aria-selected=true]{color:var(--ink);background:linear-gradient(180deg,#323337,#222326);box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 0 0 1px rgba(0,0,0,.7),0 2px 3px rgba(0,0,0,.5)}
+.seg button.on::before,.seg button[aria-selected=true]::before{content:"";display:inline-block;width:4px;height:4px;border-radius:50%;margin-right:6px;vertical-align:1px;background:var(--ember);box-shadow:0 0 5px rgba(224,122,53,.9)}
+.seg.s button.on::before{background:var(--steel);box-shadow:0 0 5px rgba(159,178,191,.9)}
+
+/* top bar */
+#top{position:absolute;left:0;right:0;top:0;height:60px;display:flex;align-items:center;gap:14px;padding:0 20px 0 18px;
+  background:linear-gradient(180deg,#26272a,#1c1d1f);box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 1px 0 #000,0 2px 0 rgba(255,255,255,.03)}
+.brand{display:flex;align-items:center;gap:11px;width:200px}
+.brand .wm{font-family:var(--cond);font-weight:700;font-size:22px;letter-spacing:.2em;line-height:1;
+  background:linear-gradient(180deg,#f1eee8 0%,#bdb9b1 55%,#8a8780 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 1px 0 rgba(0,0,0,.9))}
+.brand .sub{font-family:var(--sans);font-weight:500;font-size:8px;letter-spacing:.32em;color:var(--ink-3);margin-top:4px;white-space:nowrap}
+.preset{flex:1;max-width:300px;height:38px;display:flex;align-items:center}
+.preset .arrow{width:30px;height:100%;display:flex;align-items:center;justify-content:center;color:var(--ink-3);transition:color .2s}
+.preset .arrow:hover{color:var(--ink)}
+.preset .disp{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15;overflow:hidden}
+.preset .pname{font-family:var(--cond);font-weight:600;font-size:15px;letter-spacing:.08em;color:var(--ink);white-space:nowrap;transition:opacity .25s,transform .25s}
+.preset .pmeta{font-family:var(--cond);font-weight:500;font-size:10px;letter-spacing:.18em;color:var(--ink-3)}
+.preset .pname.swap{opacity:0;transform:translateY(3px)}
+.master{display:flex;align-items:center;margin-left:auto}
+.meter{height:38px;display:flex;align-items:center;gap:7px;padding:0 9px}
+.meter .lr{display:flex;flex-direction:column;gap:6px;font-family:var(--cond);font-weight:600;font-size:8px;color:var(--ink-3);line-height:1}
+
+/* main */
+#main{position:absolute;left:0;right:0;top:60px;height:476px}
+.view{position:absolute;inset:0;display:none}
+.view.active{display:block}
+
+/* knob */
+.knob{display:flex;flex-direction:column;align-items:center;cursor:ns-resize;touch-action:none;outline:none;border-radius:8px;--kc:#e07a35;--g:.5}
+.kw{position:relative;width:var(--s);height:var(--s);flex:none}
+.kr{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.kshd{position:absolute;inset:15%;border-radius:50%;box-shadow:0 calc(var(--s)*.1) calc(var(--s)*.16) rgba(0,0,0,.7),0 2px 2px rgba(0,0,0,.7)}
+.kskirt{position:absolute;inset:15%;border-radius:50%;overflow:hidden;background:radial-gradient(circle at 50% 22%,#3c3d40,#18191a 72%);box-shadow:inset 0 1px 0 rgba(255,255,255,.2),inset 0 -2px 3px rgba(0,0,0,.7),0 0 0 1px rgba(0,0,0,.85)}
+.knurl{position:absolute;inset:0;border-radius:50%;background:repeating-conic-gradient(rgba(0,0,0,.6) 0 2.5deg,rgba(255,255,255,.06) 2.5deg 5deg);
+  -webkit-mask:radial-gradient(circle,transparent 70%,#000 71%);mask:radial-gradient(circle,transparent 70%,#000 71%)}
+.kcap{position:absolute;inset:24%;border-radius:50%;
+  background:
+    radial-gradient(circle at 36% 26%,rgba(255,250,240,.24),transparent 42%),
+    repeating-radial-gradient(circle at 50% 50%,rgba(255,255,255,.028) 0 1px,transparent 1px 2.2px),
+    conic-gradient(from 210deg,#2a2b2e,#56585c 9%,#26272a 21%,#45474b 36%,#1e1f22 50%,#505256 62%,#232427 76%,#404246 89%,#2a2b2e);
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.3),inset 0 -1px 2px rgba(0,0,0,.75),0 1px 2px rgba(0,0,0,.85);transition:filter .25s}
+.knob:hover .kcap{filter:brightness(1.12)}
+.kptr{position:absolute;inset:15%;pointer-events:none}
+.kptr b{position:absolute;left:50%;top:5%;width:calc(var(--s)*.03 + 1.6px);height:27%;transform:translateX(-50%);border-radius:2px;background:var(--kc);
+  box-shadow:0 0 calc(2px + var(--g)*9px) var(--kc),0 0 1px rgba(0,0,0,.8)}
+.klabel{font-family:var(--cond);font-weight:600;font-size:11.5px;letter-spacing:.16em;color:var(--ink-2);margin-top:4px;transition:color .2s}
+.kval{font-family:var(--cond);font-weight:500;font-size:11px;letter-spacing:.06em;color:var(--kc);min-height:13px;transition:opacity .2s}
+.knob.drag .klabel,.knob:hover .klabel{color:var(--ink)}
+.knob.inl{flex-direction:row;gap:8px}
+.knob.inl .txt{display:flex;flex-direction:column;align-items:flex-start}
+.knob.inl .klabel{margin-top:0}
+
+/* observatory */
+#obs{position:absolute;left:192px;top:38px;width:396px;height:396px}
+#obs .bezel{position:absolute;inset:0;border-radius:50%;
+  background:
+    radial-gradient(circle at 50% 8%,rgba(255,244,228,.16),transparent 38%),
+    conic-gradient(from 0deg,#2b2c2f,#4d4e52 7%,#242527 17%,#404145 30%,#1d1e20 44%,#47484c 57%,#222325 69%,#3c3d41 83%,#2b2c2f);
+  box-shadow:0 26px 44px rgba(0,0,0,.72),0 6px 10px rgba(0,0,0,.5),0 0 0 1px #000,inset 0 1px 0 rgba(255,255,255,.2),inset 0 -2px 4px rgba(0,0,0,.6)}
+#obs .seat{position:absolute;inset:14px;border-radius:50%;background:#050505;box-shadow:inset 0 3px 5px rgba(0,0,0,.95),0 1px 0 rgba(255,255,255,.1)}
+#obs svg.ring{position:absolute;inset:0;pointer-events:none}
+#lens{position:absolute;left:18px;top:18px;width:360px;height:360px;border-radius:50%;cursor:crosshair;touch-action:none}
+#obs .lensglass{position:absolute;left:18px;top:18px;width:360px;height:360px;border-radius:50%;pointer-events:none;
+  background:radial-gradient(70% 45% at 42% 14%,rgba(255,255,255,.09),transparent 70%);box-shadow:inset 0 0 50px rgba(0,0,0,.9),inset 0 0 0 1px rgba(0,0,0,.9)}
+#tele{position:absolute;pointer-events:none;font-family:var(--cond);font-weight:500;font-size:11px;letter-spacing:.08em;color:var(--ink-2);padding:3px 7px;border-radius:3px;
+  background:rgba(12,12,13,.82);box-shadow:0 0 0 1px rgba(255,255,255,.08),0 4px 10px rgba(0,0,0,.5);white-space:nowrap}
+#tele b{color:var(--ink);font-weight:600}
+.corner{position:absolute;font-family:var(--cond);font-weight:600;font-size:10.5px;letter-spacing:.16em;color:var(--ink-3);line-height:1.4}
+.corner .v{display:block;font-weight:500;color:var(--ink);font-size:15px;letter-spacing:.04em}
+.obs-title{position:absolute;left:192px;width:396px;top:10px;text-align:center;font-family:var(--cond);font-weight:600;font-size:11px;letter-spacing:.34em;color:var(--ink-3)}
+.obs-title span{color:var(--ink-2)}
+#status{position:absolute;left:182px;width:416px;top:446px;text-align:center;font-family:var(--cond);font-weight:500;font-size:12px;letter-spacing:.16em;color:var(--ink-3)}
+#status b{color:var(--ink);font-weight:600}
+#status i{font-style:normal;color:var(--ember)}
+.vlabel{position:absolute;font-family:var(--cond);font-weight:600;font-size:10px;letter-spacing:.36em;color:var(--ink-3);writing-mode:vertical-rl;transform:rotate(180deg)}
+
+/* library */
+#lib{position:absolute;left:794px;top:12px;width:152px;bottom:12px;display:flex;flex-direction:column;overflow:hidden;border-radius:7px}
+#lib header{display:flex;justify-content:space-between;align-items:center;padding:10px 11px 8px;font-family:var(--cond);font-weight:600;font-size:11px;letter-spacing:.22em;color:var(--ink-2)}
+#lib header span:last-child{color:var(--ink-3)}
+#lib .list{flex:1;overflow-y:auto;padding:2px 6px 6px;display:flex;flex-direction:column;gap:4px;scrollbar-width:thin;scrollbar-color:#2a2b2e transparent}
+.card{display:flex;align-items:center;gap:9px;padding:5px;border-radius:5px;text-align:left;transition:background .2s,box-shadow .2s}
+.card:hover{background:rgba(255,255,255,.03)}
+.card.on{background:linear-gradient(180deg,#2a2b2e,#1f2022);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 0 0 1px rgba(0,0,0,.7),0 2px 4px rgba(0,0,0,.45)}
+.card svg{flex:none;border-radius:4px;background:#0a0b0b;box-shadow:inset 0 1px 3px rgba(0,0,0,.9),0 1px 0 rgba(255,255,255,.05)}
+.card .t{font-family:var(--cond);font-weight:600;font-size:12px;letter-spacing:.05em;color:var(--ink-2);line-height:1.15}
+.card .g{font-family:var(--cond);font-weight:500;font-size:9.5px;letter-spacing:.16em;color:var(--ink-3);margin-top:2px}
+.card.on .t{color:var(--ink)}
+.card.on .g{color:var(--ember)}
+
+/* engine */
+#engine{position:absolute;inset:12px 16px;display:grid;grid-template-columns:1fr 1fr 1.22fr;grid-template-rows:1fr 1fr;gap:10px}
+.panel{border-radius:8px;display:flex;flex-direction:column;min-height:0;min-width:0;
+  background:linear-gradient(180deg,#242528,#1b1c1e 40%,#18191a);box-shadow:inset 0 1px 0 rgba(255,255,255,.08),inset 0 -1px 0 rgba(0,0,0,.5),0 0 0 1px rgba(0,0,0,.75),0 6px 14px rgba(0,0,0,.4)}
+.panel>header{height:28px;flex:none;display:flex;align-items:center;gap:8px;padding:0 11px}
+.ptitle{font-family:var(--cond);font-weight:700;font-size:13px;letter-spacing:.14em;color:var(--ink)}
+.psub{font-family:var(--cond);font-weight:500;font-size:10px;letter-spacing:.14em;color:var(--ink-3);flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.led{width:7px;height:7px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#ffd8b0,var(--ember) 55%,#7a3a14);box-shadow:0 0 6px rgba(224,122,53,.85),0 0 0 1px rgba(0,0,0,.7)}
+.led.s{background:radial-gradient(circle at 40% 35%,#eef4f7,var(--steel) 55%,#3f4c55);box-shadow:0 0 6px rgba(159,178,191,.75),0 0 0 1px rgba(0,0,0,.7)}
+.screen{margin:2px 9px 0;flex:1;min-height:0}
+.screen svg,.screen canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.krow{display:flex;justify-content:space-around;align-items:flex-start;padding:8px 4px 7px;flex:none}
+.lfos{display:grid;grid-template-rows:1fr 1fr;gap:10px;min-height:0}
+.lfos .panel>header{height:26px}
+.lfos .screen{margin:2px 8px 8px}
+.mini{font-family:var(--cond);font-weight:600;font-size:10.5px;letter-spacing:.06em;color:var(--ink-3);padding:2px 5px;border-radius:3px;transition:color .2s}
+.mini:hover{color:var(--ink-2)}
+.mini.on{color:var(--ink);background:linear-gradient(180deg,#323337,#242528);box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 0 0 1px rgba(0,0,0,.6)}
+.rate{font-family:var(--cond);font-weight:500;font-size:11px;color:var(--ink);padding:3px 7px;border-radius:3px;min-width:56px;text-align:right}
+
+.faders{flex:1;display:flex;justify-content:space-around;align-items:stretch;padding:4px 6px 10px}
+.fader{display:flex;flex-direction:column;align-items:center;gap:6px;width:38px}
+.fval{font-family:var(--cond);font-weight:500;font-size:11px;color:var(--fc,var(--ember))}
+.slot{position:relative;flex:1;width:32px;cursor:ns-resize;touch-action:none;outline:none;
+  background:repeating-linear-gradient(180deg,rgba(255,255,255,.14) 0 1px,transparent 1px 12px) left/6px 100% no-repeat,
+             repeating-linear-gradient(180deg,rgba(255,255,255,.14) 0 1px,transparent 1px 12px) right/6px 100% no-repeat}
+.groove{position:absolute;left:50%;top:0;bottom:0;width:5px;transform:translateX(-50%);border-radius:3px;background:#070707;box-shadow:inset 0 1px 2px #000,0 1px 0 rgba(255,255,255,.06)}
+.fill{position:absolute;left:1px;right:1px;bottom:0;border-radius:2px;background:var(--fc);box-shadow:0 0 8px var(--fc);opacity:.85}
+.thumb{position:absolute;left:50%;width:30px;height:18px;transform:translate(-50%,50%);border-radius:3px;
+  background:linear-gradient(180deg,#5a5c60 0%,#2c2d30 40%,#1a1b1d 52%,#36383b 100%);box-shadow:0 4px 6px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.28),0 0 0 1px #000}
+.thumb::after{content:"";position:absolute;left:4px;right:4px;top:50%;height:2px;margin-top:-1px;border-radius:1px;background:var(--fc);box-shadow:0 0 4px var(--fc)}
+.flabel{font-family:var(--cond);font-weight:600;font-size:11px;letter-spacing:.14em;color:var(--ink-2)}
+
+/* dock */
+#dock{position:absolute;left:0;right:0;bottom:0;height:84px;display:flex;align-items:center;padding:0 18px 0 20px;
+  background:linear-gradient(180deg,#1e1f21,#161718);box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 -1px 0 #000}
+.dsec{display:flex;flex-direction:column;gap:7px;padding:0 9px;height:56px;justify-content:center;position:relative}
+.dsec+.dsec::before{content:"";position:absolute;left:0;top:6px;bottom:6px;width:1px;background:#0c0c0d;box-shadow:1px 0 0 rgba(255,255,255,.05)}
+.dsec:first-child{padding-left:0}
+.dlabel{font-family:var(--cond);font-weight:600;font-size:10px;letter-spacing:.3em;color:var(--ink-3)}
+.keys{display:flex;gap:2px;padding:3px}
+.keys button{width:15px;height:24px;font-family:var(--cond);font-weight:600;font-size:10px;color:var(--ink-2);border-radius:2px;
+  background:linear-gradient(180deg,#3a3b3e,#26272a);box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 0 0 1px rgba(0,0,0,.6);transition:all .15s}
+.keys button.sh{background:linear-gradient(180deg,#151617,#0d0d0e);color:var(--ink-3);font-size:8.5px}
+.keys button:hover{color:var(--ink)}
+.keys button.on{color:#1a0e06;background:linear-gradient(180deg,#f29a5a,#c9662a);box-shadow:inset 0 1px 0 rgba(255,230,200,.5),0 0 10px rgba(224,122,53,.55),0 0 0 1px rgba(0,0,0,.6)}
+.stepper{display:flex;align-items:center;height:28px}
+.stepper button{width:24px;height:100%;color:var(--ink-3);font-family:var(--cond);font-size:15px;transition:color .2s}
+.stepper button:hover{color:var(--ink)}
+.stepper span{width:40px;text-align:center;font-family:var(--cond);font-weight:600;font-size:13px;color:var(--ink)}
+
+/* drone & swell latches */
+.latches{display:flex;gap:8px;margin-left:auto;flex:none}
+.latch{position:relative;width:94px;height:62px;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;
+  background:linear-gradient(180deg,#36373a 0%,#25262a 45%,#1d1e21 100%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 -2px 0 rgba(0,0,0,.45),0 0 0 1px #000,0 5px 0 #0d0d0e,0 7px 10px rgba(0,0,0,.6);
+  transform:translateY(-3px);transition:transform .12s cubic-bezier(.3,.7,.3,1),box-shadow .12s}
+.latch .lens{width:64px;height:8px;border-radius:4px;background:linear-gradient(180deg,#0b0b0b,#1b1b1c);box-shadow:inset 0 1px 2px #000,0 1px 0 rgba(255,255,255,.08);position:relative;overflow:hidden}
+.latch .lens::after{content:"";position:absolute;inset:0;border-radius:4px;background:var(--lc);opacity:0;transition:opacity .45s ease-in, box-shadow .45s}
+.latch .lbl{font-family:var(--cond);font-weight:700;font-size:15px;letter-spacing:.24em;color:var(--ink-2);transition:color .3s;padding-left:.24em}
+.latch .hint{font-family:var(--cond);font-weight:500;font-size:9px;letter-spacing:.2em;color:var(--ink-3);margin-top:-5px}
+.latch.a{--lc:linear-gradient(180deg,#ffd0a0,#e07a35 60%,#b4561f);--glow:224,122,53}
+.latch.b{--lc:linear-gradient(180deg,#eef4f7,#9fb2bf 60%,#6a7f8d);--glow:159,178,191}
+.latch[aria-pressed=true]{transform:translateY(0);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.1),inset 0 -1px 0 rgba(0,0,0,.4),0 0 0 1px #000,0 1px 0 #0d0d0e,0 2px 4px rgba(0,0,0,.6),0 0 22px rgba(var(--glow),.18)}
+.latch[aria-pressed=true] .lens::after{opacity:var(--lo,1);box-shadow:0 0 10px rgba(var(--glow),.9)}
+.latch[aria-pressed=true] .lens{box-shadow:inset 0 1px 2px #000,0 0 14px rgba(var(--glow),.55),0 1px 0 rgba(255,255,255,.08)}
+.latch[aria-pressed=true] .lbl{color:var(--ink)}
+.latch:active{transform:translateY(1px)}
+
+/* boot */
+.rise{opacity:0;transform:translateY(8px);animation:rise .8s cubic-bezier(.2,.75,.2,1) forwards;animation-delay:calc(var(--i,0)*70ms + 80ms)}
+@keyframes rise{to{opacity:1;transform:none}}
+#lens{opacity:0;animation:power 1.4s ease-out .5s forwards}
+@keyframes power{0%{opacity:0;filter:brightness(2.2) saturate(.3)}18%{opacity:.6}26%{opacity:.25}45%{opacity:.9}100%{opacity:1;filter:none}}
+@media (prefers-reduced-motion:reduce){.rise,#lens{animation:none;opacity:1;transform:none}}
+
+</style>
+</head>
+<body>
+<div id="fit">
+<div id="plugin" role="application" aria-label="KALLOS Ambient Scoring Engine">
+  <span class="screw" style="left:6px;top:6px;--r:20deg"></span><span class="screw" style="right:6px;top:6px;--r:-40deg"></span>
+  <span class="screw" style="left:6px;bottom:6px;--r:70deg"></span><span class="screw" style="right:6px;bottom:6px;--r:10deg"></span>
+
+  <div id="top">
+    <div class="brand rise" style="--i:0">
+      <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+        <defs>
+          <linearGradient id="bdg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b3c40"/><stop offset="1" stop-color="#141516"/></linearGradient>
+          <linearGradient id="bdgIn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0c0c0d"/><stop offset="1" stop-color="#1c1d1f"/></linearGradient>
+          <linearGradient id="kmark" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3efe8"/><stop offset="1" stop-color="#9c9890"/></linearGradient>
+        </defs>
+        <circle cx="18" cy="18" r="17" fill="url(#bdg)" stroke="#000" stroke-width=".8"/>
+        <circle cx="18" cy="18" r="16.2" fill="none" stroke="rgba(255,255,255,.14)" stroke-width=".6"/>
+        <circle cx="18" cy="18" r="13" fill="url(#bdgIn)"/>
+        <path d="M13.5 10.5v15" stroke="url(#kmark)" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M14.5 18c3.2 0 5.2-2.2 6.4-4.2s2.1-3.3 3.6-3.3" fill="none" stroke="url(#kmark)" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M17.2 18.4 23.8 25.5" stroke="url(#kmark)" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="25" cy="18" r="1.6" fill="#e07a35"/>
+        <circle cx="25" cy="18" r="3" fill="#e07a35" opacity=".18"/>
+      </svg>
+      <div><div class="wm">KALLOS</div><div class="sub">AMBIENT SCORING ENGINE</div></div>
+    </div>
+    <div class="seg well rise" style="--i:1" role="tablist" aria-label="View">
+      <button role="tab" aria-selected="true" data-view="stage">STAGE</button>
+      <button role="tab" aria-selected="false" data-view="engine">ENGINE</button>
+    </div>
+    <div class="preset well rise" style="--i:2">
+      <button class="arrow" id="prev" aria-label="Previous preset"><svg width="8" height="12" viewBox="0 0 8 12"><path d="M6.5 1.5 2 6l4.5 4.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg></button>
+      <div class="disp" aria-live="polite"><span class="pname" id="pname">CRYSTAL KALLOS</span><span class="pmeta" id="pmeta">01 · PAD · FACTORY</span></div>
+      <button class="arrow" id="next" aria-label="Next preset"><svg width="8" height="12" viewBox="0 0 8 12"><path d="m1.5 1.5 4.5 4.5-4.5 4.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg></button>
+    </div>
+    <button class="cap rise" style="--i:3" id="init">INIT</button>
+    <button class="cap rise" style="--i:3" id="save">SAVE</button>
+    <div class="master rise" style="--i:4" id="masterHost"></div>
+    <div class="meter well rise" style="--i:5" aria-label="Stereo output meter">
+      <div class="lr"><span>L</span><span>R</span></div>
+      <canvas id="meter" style="width:100px;height:18px"></canvas>
+    </div>
+  </div>
+
+  <div id="main">
+    <div class="view active" id="stage">
+      <div class="obs-title rise" style="--i:2">SPECTRAL MORPH <span>OBSERVATORY</span></div>
+      <span class="vlabel" style="left:14px;top:160px">TONE</span>
+      <span class="vlabel" style="left:772px;top:160px">SPACE</span>
+      <div id="obs" class="rise" style="--i:3">
+        <div class="bezel"></div>
+        <div class="seat"></div>
+        <svg class="ring" viewBox="0 0 396 396" id="ring" aria-hidden="true"></svg>
+        <canvas id="lens" aria-label="Morph pad. Drag to move the morph point." role="img"></canvas>
+        <div class="lensglass"></div>
+        <div id="tele"></div>
+        <div class="corner" style="left:-6px;top:0">X · MORPH<span class="v" id="cx">0.620</span></div>
+        <div class="corner" style="right:-6px;top:0;text-align:right">Y · HARMONIC<span class="v" id="cy">0.380</span></div>
+        <div class="corner" style="left:-6px;bottom:0">GLASS<span class="v" style="color:var(--ember)">A</span></div>
+        <div class="corner" style="right:-6px;bottom:0;text-align:right">BREATH<span class="v" style="color:var(--steel)">B</span></div>
+      </div>
+      <div id="status" class="rise" style="--i:6"></div>
+      <div id="stageKnobs"></div>
+      <aside id="lib" class="well rise" style="--i:5" aria-label="Preset library">
+        <header><span>LIBRARY</span><span id="libCount">08</span></header>
+        <div class="list" id="libList"></div>
+      </aside>
+    </div>
+
+    <div class="view" id="engine-view">
+      <div id="engine">
+        <section class="panel">
+          <header><span class="ptitle">OSC A</span><span class="psub">WAVETABLE · GLASS HARMONIC</span><span class="led"></span></header>
+          <div class="screen glass"><svg id="wtA" viewBox="0 0 280 120" preserveAspectRatio="xMidYMid meet"></svg></div>
+          <div class="krow" id="oscAK"></div>
+        </section>
+        <section class="panel">
+          <header><span class="ptitle">OSC B</span><span class="psub">WAVETABLE · BREATH PULSE</span><span class="led s"></span></header>
+          <div class="screen glass"><svg id="wtB" viewBox="0 0 280 120" preserveAspectRatio="xMidYMid meet"></svg></div>
+          <div class="krow" id="oscBK"></div>
+        </section>
+        <section class="panel">
+          <header><span class="ptitle">FILTER</span><span class="psub">ZDF</span>
+            <div class="seg well" id="fmode" style="padding:2px"><button class="on" data-m="LP24">LP24</button><button data-m="LP12">LP12</button><button data-m="BP">BP</button><button data-m="HP">HP</button></div>
+          </header>
+          <div class="screen glass"><svg id="filt" viewBox="0 0 340 120" preserveAspectRatio="none" style="cursor:crosshair;touch-action:none"></svg></div>
+          <div class="krow" id="filtK"></div>
+        </section>
+        <div class="lfos">
+          <section class="panel" id="lfo1">
+            <header><span class="ptitle">LFO 1</span><span class="psub">CUTOFF</span><span class="shapes"></span><button class="rate well">0.25 Hz</button></header>
+            <div class="screen glass"><canvas></canvas></div>
+          </section>
+          <section class="panel" id="lfo2">
+            <header><span class="ptitle">LFO 2</span><span class="psub">MORPH X</span><span class="shapes"></span><button class="rate well">0.10 Hz</button></header>
+            <div class="screen glass"><canvas></canvas></div>
+          </section>
+        </div>
+        <section class="panel">
+          <header><span class="ptitle">HARMONIC STACK</span><span class="psub">ADDITIVE</span><span class="led"></span></header>
+          <div class="faders" id="faders"></div>
+        </section>
+        <section class="panel">
+          <header><span class="ptitle">VOICE</span><span class="psub">UNISON · GLIDE · ENV</span><span class="led s"></span></header>
+          <div class="screen glass"><svg id="env" viewBox="0 0 340 70" preserveAspectRatio="none"></svg></div>
+          <div class="krow" id="voiceK"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div id="dock">
+    <div class="dsec rise" style="--i:6"><div class="dlabel">KEY</div><div class="keys well" id="keys"></div></div>
+    <div class="dsec rise" style="--i:7"><div class="dlabel">OCTAVE</div><div class="seg well" id="oct"><button>I</button><button class="on">II</button><button>III</button></div></div>
+    <div class="dsec rise" style="--i:8"><div class="dlabel">MODE</div><div class="seg well" id="mode"><button class="on">ARP</button><button>CHORD</button></div></div>
+    <div class="dsec rise" style="--i:9"><div class="dlabel">RATE</div><div class="stepper well"><button id="rdn" aria-label="Slower rate">&minus;</button><span id="rate">1/8</span><button id="rup" aria-label="Faster rate">+</button></div></div>
+    <div class="dsec rise" style="--i:10"><div class="dlabel">VOICING</div><div class="seg well s" id="voicing"><button class="on">OCT</button><button>OPEN</button><button>SUS2</button></div></div>
+    <div class="latches rise" style="--i:11">
+      <button class="latch a" id="swDrone" aria-pressed="true"><span class="lens"></span><span class="lbl">DRONE</span><span class="hint">SUSTAIN</span></button>
+      <button class="latch b" id="swSwell" aria-pressed="false"><span class="lens"></span><span class="lbl">SWELL</span><span class="hint">BREATHE</span></button>
+    </div>
+  </div>
+</div>
+</div>
+<script type="module" src="/src/main.ts"></script>
+</body>
 </html>
