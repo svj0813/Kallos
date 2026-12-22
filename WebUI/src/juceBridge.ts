@@ -861,3 +861,13 @@ for (const name of initList ('__juce__toggles'))
   getToggleState (name);
 for (const name of initList ('__juce__comboBoxes'))
   getComboBoxState (name);
+
+export function openAudioSettings(): void
+{
+  void invokeNative ('openAudioSettings');
+}
+
+export function setEngineParam (paramId: string, normalisedValue: number): void
+{
+  void invokeNative ('setParam', paramId, Math.max (0, Math.min (1, normalisedValue)));
+}
