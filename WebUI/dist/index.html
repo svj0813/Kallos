@@ -1,15 +1,134 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#0b0e12" />
-    <title>KALLOS — Ambient Scoring Engine</title>
-    <script type="module" crossorigin src="./assets/index.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index.css">
-  </head>
-  <body>
-    <div id="root"></div>
-  </body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KALLOS — Ambient Scoring Engine</title>
+<style>:root{--plate:#1b1c1e;--plate-hi:#26272a;--plate-lo:#121314;--ink:#d9d6cf;--ink-2:#8f8d88;--ink-3:#5b5a57;--ember:#e07a35;--steel:#9fb2bf;--cond:"Barlow Condensed","Arial Narrow",sans-serif;--sans:"Barlow",system-ui,sans-serif;--noise:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .07 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")}*{box-sizing:border-box}html,body{color:var(--ink);font-family:var(--sans);-webkit-font-smoothing:antialiased;font-feature-settings:"tnum" 1;background:#0b0b0c;margin:0}body{justify-content:center;align-items:center;min-height:100vh;padding:0;display:flex;overflow:hidden}#fit{width:100%;max-width:960px;position:relative}#plugin{transform-origin:0 0;background:radial-gradient(120% 70% at 50% -10%,#ffecd213,transparent 60%), linear-gradient(180deg,#202124 0%,var(--plate) 30%,#151617 100%);-webkit-user-select:none;user-select:none;border-radius:12px;width:960px;height:620px;position:absolute;top:0;left:0;overflow:hidden;box-shadow:0 0 0 1px #000,inset 0 1px 0 1px #ffffff0d,0 30px 70px #000000bf,0 8px 18px #00000080}button{font:inherit;color:inherit;cursor:pointer;background:0 0;border:0;padding:0}button:focus-visible,[role=slider]:focus-visible{outline-offset:3px;outline:1px solid #e07a35cc}.abs{position:absolute}.screw{background:radial-gradient(circle at 35% 30%,#5a5b5e,#1d1e20 70%);border-radius:50%;width:9px;height:9px;position:absolute;box-shadow:0 1px #ffffff14,inset 0 -1px 1px #0009,0 0 0 1px #0000008c}.screw:after{content:"";height:1.2px;transform:rotate(var(--r,35deg));background:#0b0b0c;margin-top:-.6px;position:absolute;top:50%;left:1.5px;right:1.5px;box-shadow:0 .5px #ffffff1a}.well{background:linear-gradient(#0e0f10,#141516);border-radius:6px;box-shadow:inset 0 2px 4px #000000d9,inset 0 0 0 1px #0009,0 1px #ffffff0d}.glass{background:#0a0b0b;border-radius:5px;position:relative;overflow:hidden;box-shadow:inset 0 2px 8px #000000f2,inset 0 0 0 1px #000c,0 1px #ffffff0f}.glass:after{content:"";pointer-events:none;background:linear-gradient(165deg,#ffffff0f,#0000 38%);position:absolute;inset:0}.cap{font-family:var(--cond);letter-spacing:.12em;color:var(--ink-2);background:linear-gradient(#2d2e31,#1d1e20);border-radius:5px;justify-content:center;align-items:center;height:28px;padding:0 13px;font-size:12px;font-weight:600;transition:color .2s,transform 80ms,box-shadow .2s;display:inline-flex;box-shadow:inset 0 1px #ffffff1a,inset 0 -1px #0006,0 0 0 1px #000000b3,0 2px 3px #00000080}.cap:hover{color:var(--ink)}.cap:active{transform:translateY(1px);box-shadow:inset 0 1px 2px #0009,0 0 0 1px #000000b3}.seg{gap:2px;padding:3px;display:inline-flex}.seg button{white-space:nowrap;font-family:var(--cond);letter-spacing:.1em;height:22px;color:var(--ink-3);border-radius:3px;align-items:center;padding:0 9px;font-size:12px;font-weight:600;transition:color .2s,background .2s,box-shadow .2s;display:inline-flex}.seg button:hover{color:var(--ink-2)}.seg button.on,.seg button[aria-selected=true]{color:var(--ink);background:linear-gradient(#323337,#222326);box-shadow:inset 0 1px #ffffff1f,0 0 0 1px #000000b3,0 2px 3px #00000080}.seg button.on:before,.seg button[aria-selected=true]:before{content:"";vertical-align:1px;background:var(--ember);border-radius:50%;width:4px;height:4px;margin-right:6px;display:inline-block;box-shadow:0 0 5px #e07a35e6}.seg.s button.on:before{background:var(--steel);box-shadow:0 0 5px #9fb2bfe6}#top{background:linear-gradient(#26272a,#1c1d1f);align-items:center;gap:14px;height:60px;padding:0 20px 0 18px;display:flex;position:absolute;top:0;left:0;right:0;box-shadow:inset 0 1px #ffffff12,0 1px #000,0 2px #ffffff08}.brand{align-items:center;gap:11px;width:200px;display:flex}.brand .wm{font-family:var(--cond);letter-spacing:.2em;background:linear-gradient(#f1eee8 0%,#bdb9b1 55%,#8a8780 100%);color:#0000;filter:drop-shadow(0 1px #000000e6);-webkit-background-clip:text;background-clip:text;font-size:22px;font-weight:700;line-height:1}.brand .sub{font-family:var(--sans);letter-spacing:.32em;color:var(--ink-3);white-space:nowrap;margin-top:4px;font-size:8px;font-weight:500}.preset{flex:1;align-items:center;max-width:300px;height:38px;display:flex}.preset .arrow{width:30px;height:100%;color:var(--ink-3);justify-content:center;align-items:center;transition:color .2s;display:flex}.preset .arrow:hover{color:var(--ink)}.preset .disp{flex-direction:column;flex:1;justify-content:center;align-items:center;line-height:1.15;display:flex;overflow:hidden}.preset .pname{font-family:var(--cond);letter-spacing:.08em;color:var(--ink);white-space:nowrap;font-size:15px;font-weight:600;transition:opacity .25s,transform .25s}.preset .pmeta{font-family:var(--cond);letter-spacing:.18em;color:var(--ink-3);font-size:10px;font-weight:500}.preset .pname.swap{opacity:0;transform:translateY(3px)}.master{align-items:center;margin-left:auto;display:flex}.meter{align-items:center;gap:7px;height:38px;padding:0 9px;display:flex}.meter .lr{font-family:var(--cond);color:var(--ink-3);flex-direction:column;gap:6px;font-size:8px;font-weight:600;line-height:1;display:flex}#main{height:476px;position:absolute;top:60px;left:0;right:0}.view{display:none;position:absolute;inset:0}.view.active{display:block}.knob{cursor:ns-resize;touch-action:none;--kc:#e07a35;--g:.5;border-radius:8px;outline:none;flex-direction:column;align-items:center;display:flex}.kw{width:var(--s);height:var(--s);flex:none;position:relative}.kr{width:100%;height:100%;position:absolute;inset:0;overflow:visible}.kshd{box-shadow:0 calc(var(--s)*.1) calc(var(--s)*.16) #000000b3,0 2px 2px #000000b3;border-radius:50%;position:absolute;inset:15%}.kskirt{background:radial-gradient(circle at 50% 22%,#3c3d40,#18191a 72%);border-radius:50%;position:absolute;inset:15%;overflow:hidden;box-shadow:inset 0 1px #fff3,inset 0 -2px 3px #000000b3,0 0 0 1px #000000d9}.knurl{background:repeating-conic-gradient(#0009 0 2.5deg,#ffffff0f 2.5deg 5deg);border-radius:50%;position:absolute;inset:0;-webkit-mask:radial-gradient(circle,#0000 70%,#000 71%);mask:radial-gradient(circle,#0000 70%,#000 71%)}.kcap{background:radial-gradient(circle at 36% 26%,#fffaf03d,#0000 42%),repeating-radial-gradient(circle,#ffffff07 0 1px,#0000 1px 2.2px),conic-gradient(from 210deg,#2a2b2e,#56585c 9%,#26272a 21%,#45474b 36%,#1e1f22 50%,#505256 62%,#232427 76%,#404246 89%,#2a2b2e);border-radius:50%;transition:filter .25s;position:absolute;inset:24%;box-shadow:inset 0 1px 1px #ffffff4d,inset 0 -1px 2px #000000bf,0 1px 2px #000000d9}.knob:hover .kcap{filter:brightness(1.12)}.kptr{pointer-events:none;position:absolute;inset:15%}.kptr b{width:calc(var(--s)*.03 + 1.6px);background:var(--kc);height:27%;box-shadow:0 0 calc(2px + var(--g)*9px) var(--kc),0 0 1px #000c;border-radius:2px;position:absolute;top:5%;left:50%;transform:translate(-50%)}.klabel{font-family:var(--cond);letter-spacing:.16em;color:var(--ink-2);margin-top:4px;font-size:11.5px;font-weight:600;transition:color .2s}.kval{font-family:var(--cond);letter-spacing:.06em;color:var(--kc);min-height:13px;font-size:11px;font-weight:500;transition:opacity .2s}.knob.drag .klabel,.knob:hover .klabel{color:var(--ink)}.knob.inl{flex-direction:row;gap:8px}.knob.inl .txt{flex-direction:column;align-items:flex-start;display:flex}.knob.inl .klabel{margin-top:0}#obs{width:396px;height:396px;position:absolute;top:38px;left:192px}#obs .bezel{background:radial-gradient(circle at 50% 8%,#fff4e429,#0000 38%),conic-gradient(#2b2c2f,#4d4e52 7%,#242527 17%,#404145 30%,#1d1e20 44%,#47484c 57%,#222325 69%,#3c3d41 83%,#2b2c2f);border-radius:50%;position:absolute;inset:0;box-shadow:0 26px 44px #000000b8,0 6px 10px #00000080,0 0 0 1px #000,inset 0 1px #fff3,inset 0 -2px 4px #0009}#obs .seat{background:#050505;border-radius:50%;position:absolute;inset:14px;box-shadow:inset 0 3px 5px #000000f2,0 1px #ffffff1a}#obs svg.ring{pointer-events:none;position:absolute;inset:0}#lens{cursor:crosshair;touch-action:none;border-radius:50%;width:360px;height:360px;position:absolute;top:18px;left:18px}#obs .lensglass{pointer-events:none;background:radial-gradient(70% 45% at 42% 14%,#ffffff17,#0000 70%);border-radius:50%;width:360px;height:360px;position:absolute;top:18px;left:18px;box-shadow:inset 0 0 50px #000000e6,inset 0 0 0 1px #000000e6}#tele{pointer-events:none;font-family:var(--cond);letter-spacing:.08em;color:var(--ink-2);white-space:nowrap;background:#0c0c0dd1;border-radius:3px;padding:3px 7px;font-size:11px;font-weight:500;position:absolute;box-shadow:0 0 0 1px #ffffff14,0 4px 10px #00000080}#tele b{color:var(--ink);font-weight:600}.corner{font-family:var(--cond);letter-spacing:.16em;color:var(--ink-3);font-size:10.5px;font-weight:600;line-height:1.4;position:absolute}.corner .v{color:var(--ink);letter-spacing:.04em;font-size:15px;font-weight:500;display:block}.obs-title{text-align:center;width:396px;font-family:var(--cond);letter-spacing:.34em;color:var(--ink-3);font-size:11px;font-weight:600;position:absolute;top:10px;left:192px}.obs-title span{color:var(--ink-2)}#status{text-align:center;width:416px;font-family:var(--cond);letter-spacing:.16em;color:var(--ink-3);font-size:12px;font-weight:500;position:absolute;top:446px;left:182px}#status b{color:var(--ink);font-weight:600}#status i{color:var(--ember);font-style:normal}.vlabel{font-family:var(--cond);letter-spacing:.36em;color:var(--ink-3);writing-mode:vertical-rl;font-size:10px;font-weight:600;position:absolute;transform:rotate(180deg)}#lib{border-radius:7px;flex-direction:column;width:152px;display:flex;position:absolute;top:12px;bottom:12px;left:794px;overflow:hidden}#lib header{font-family:var(--cond);letter-spacing:.22em;color:var(--ink-2);justify-content:space-between;align-items:center;padding:10px 11px 8px;font-size:11px;font-weight:600;display:flex}#lib header span:last-child{color:var(--ink-3)}#lib .list{scrollbar-width:thin;scrollbar-color:#2a2b2e transparent;flex-direction:column;flex:1;gap:4px;padding:2px 6px 6px;display:flex;overflow-y:auto}.card{text-align:left;border-radius:5px;align-items:center;gap:9px;padding:5px;transition:background .2s,box-shadow .2s;display:flex}.card:hover{background:#ffffff08}.card.on{background:linear-gradient(#2a2b2e,#1f2022);box-shadow:inset 0 1px #ffffff14,0 0 0 1px #000000b3,0 2px 4px #00000073}.card svg{background:#0a0b0b;border-radius:4px;flex:none;box-shadow:inset 0 1px 3px #000000e6,0 1px #ffffff0d}.card .t{font-family:var(--cond);letter-spacing:.05em;color:var(--ink-2);font-size:12px;font-weight:600;line-height:1.15}.card .g{font-family:var(--cond);letter-spacing:.16em;color:var(--ink-3);margin-top:2px;font-size:9.5px;font-weight:500}.card.on .t{color:var(--ink)}.card.on .g{color:var(--ember)}#engine{grid-template-rows:1fr 1fr;grid-template-columns:1fr 1fr 1.22fr;gap:10px;display:grid;position:absolute;inset:12px 16px}.panel{background:linear-gradient(#242528,#1b1c1e 40%,#18191a);border-radius:8px;flex-direction:column;min-width:0;min-height:0;display:flex;box-shadow:inset 0 1px #ffffff14,inset 0 -1px #00000080,0 0 0 1px #000000bf,0 6px 14px #0006}.panel>header{flex:none;align-items:center;gap:8px;height:28px;padding:0 11px;display:flex}.ptitle{font-family:var(--cond);letter-spacing:.14em;color:var(--ink);font-size:13px;font-weight:700}.psub{font-family:var(--cond);letter-spacing:.14em;color:var(--ink-3);white-space:nowrap;text-overflow:ellipsis;flex:1;font-size:10px;font-weight:500;overflow:hidden}.led{background:radial-gradient(circle at 40% 35%,#ffd8b0,var(--ember) 55%,#7a3a14);border-radius:50%;width:7px;height:7px;box-shadow:0 0 6px #e07a35d9,0 0 0 1px #000000b3}.led.s{background:radial-gradient(circle at 40% 35%,#eef4f7,var(--steel) 55%,#3f4c55);box-shadow:0 0 6px #9fb2bfbf,0 0 0 1px #000000b3}.screen{flex:1;min-height:0;margin:2px 9px 0}.screen svg,.screen canvas{width:100%;height:100%;display:block;position:absolute;inset:0}.krow{flex:none;justify-content:space-around;align-items:flex-start;padding:8px 4px 7px;display:flex}.lfos{grid-template-rows:1fr 1fr;gap:10px;min-height:0;display:grid}.lfos .panel>header{height:26px}.lfos .screen{margin:2px 8px 8px}.mini{font-family:var(--cond);letter-spacing:.06em;color:var(--ink-3);border-radius:3px;padding:2px 5px;font-size:10.5px;font-weight:600;transition:color .2s}.mini:hover{color:var(--ink-2)}.mini.on{color:var(--ink);background:linear-gradient(#323337,#242528);box-shadow:inset 0 1px #ffffff1a,0 0 0 1px #0009}.rate{font-family:var(--cond);color:var(--ink);text-align:right;border-radius:3px;min-width:56px;padding:3px 7px;font-size:11px;font-weight:500}.faders{flex:1;justify-content:space-around;align-items:stretch;padding:4px 6px 10px;display:flex}.fader{flex-direction:column;align-items:center;gap:6px;width:38px;display:flex}.fval{font-family:var(--cond);color:var(--fc,var(--ember));font-size:11px;font-weight:500}.slot{cursor:ns-resize;touch-action:none;background:repeating-linear-gradient(#ffffff24 0 1px,#0000 1px 12px) 0/6px 100% no-repeat,repeating-linear-gradient(#ffffff24 0 1px,#0000 1px 12px) 100%/6px 100% no-repeat;outline:none;flex:1;width:32px;position:relative}.groove{background:#070707;border-radius:3px;width:5px;position:absolute;top:0;bottom:0;left:50%;transform:translate(-50%);box-shadow:inset 0 1px 2px #000,0 1px #ffffff0f}.fill{background:var(--fc);box-shadow:0 0 8px var(--fc);opacity:.85;border-radius:2px;position:absolute;bottom:0;left:1px;right:1px}.thumb{background:linear-gradient(#5a5c60 0%,#2c2d30 40%,#1a1b1d 52%,#36383b 100%);border-radius:3px;width:30px;height:18px;position:absolute;left:50%;transform:translate(-50%,50%);box-shadow:0 4px 6px #000000b3,inset 0 1px #ffffff47,0 0 0 1px #000}.thumb:after{content:"";background:var(--fc);height:2px;box-shadow:0 0 4px var(--fc);border-radius:1px;margin-top:-1px;position:absolute;top:50%;left:4px;right:4px}.flabel{font-family:var(--cond);letter-spacing:.14em;color:var(--ink-2);font-size:11px;font-weight:600}#dock{background:linear-gradient(#1e1f21,#161718);align-items:center;height:84px;padding:0 18px 0 20px;display:flex;position:absolute;bottom:0;left:0;right:0;box-shadow:inset 0 1px #ffffff0f,0 -1px #000}.dsec{flex-direction:column;justify-content:center;gap:7px;height:56px;padding:0 9px;display:flex;position:relative}.dsec+.dsec:before{content:"";background:#0c0c0d;width:1px;position:absolute;top:6px;bottom:6px;left:0;box-shadow:1px 0 #ffffff0d}.dsec:first-child{padding-left:0}.dlabel{font-family:var(--cond);letter-spacing:.3em;color:var(--ink-3);font-size:10px;font-weight:600}.keys{gap:2px;padding:3px;display:flex}.keys button{width:15px;height:24px;font-family:var(--cond);color:var(--ink-2);background:linear-gradient(#3a3b3e,#26272a);border-radius:2px;font-size:10px;font-weight:600;transition:all .15s;box-shadow:inset 0 1px #ffffff1f,0 0 0 1px #0009}.keys button.sh{color:var(--ink-3);background:linear-gradient(#151617,#0d0d0e);font-size:8.5px}.keys button:hover{color:var(--ink)}.keys button.on{color:#1a0e06;background:linear-gradient(#f29a5a,#c9662a);box-shadow:inset 0 1px #ffe6c880,0 0 10px #e07a358c,0 0 0 1px #0009}.stepper{align-items:center;height:28px;display:flex}.stepper button{width:24px;height:100%;color:var(--ink-3);font-family:var(--cond);font-size:15px;transition:color .2s}.stepper button:hover{color:var(--ink)}.stepper span{text-align:center;width:40px;font-family:var(--cond);color:var(--ink);font-size:13px;font-weight:600}.latches{flex:none;gap:8px;margin-left:auto;display:flex}.latch{background:linear-gradient(#36373a 0%,#25262a 45%,#1d1e21 100%);border-radius:8px;flex-direction:column;justify-content:center;align-items:center;gap:7px;width:94px;height:62px;transition:transform .12s cubic-bezier(.3,.7,.3,1),box-shadow .12s;display:flex;position:relative;transform:translateY(-3px);box-shadow:inset 0 1px #ffffff29,inset 0 -2px #00000073,0 0 0 1px #000,0 5px #0d0d0e,0 7px 10px #0009}.latch .lens{background:linear-gradient(#0b0b0b,#1b1b1c);border-radius:4px;width:64px;height:8px;position:relative;overflow:hidden;box-shadow:inset 0 1px 2px #000,0 1px #ffffff14}.latch .lens:after{content:"";background:var(--lc);opacity:0;border-radius:4px;transition:opacity .45s ease-in,box-shadow .45s;position:absolute;inset:0}.latch .lbl{font-family:var(--cond);letter-spacing:.24em;color:var(--ink-2);padding-left:.24em;font-size:15px;font-weight:700;transition:color .3s}.latch .hint{font-family:var(--cond);letter-spacing:.2em;color:var(--ink-3);margin-top:-5px;font-size:9px;font-weight:500}.latch.a{--lc:linear-gradient(180deg,#ffd0a0,#e07a35 60%,#b4561f);--glow:224,122,53}.latch.b{--lc:linear-gradient(180deg,#eef4f7,#9fb2bf 60%,#6a7f8d);--glow:159,178,191}.latch[aria-pressed=true]{box-shadow:inset 0 1px 0 #ffffff1a,inset 0 -1px 0 #0006,0 0 0 1px #000,0 1px 0 #0d0d0e,0 2px 4px #0009,0 0 22px rgba(var(--glow),.18);transform:translateY(0)}.latch[aria-pressed=true] .lens:after{opacity:var(--lo,1);box-shadow:0 0 10px rgba(var(--glow),.9)}.latch[aria-pressed=true] .lens{box-shadow:inset 0 1px 2px #000,0 0 14px rgba(var(--glow),.55),0 1px 0 #ffffff14}.latch[aria-pressed=true] .lbl{color:var(--ink)}.latch:active{transform:translateY(1px)}.rise{opacity:0;animation:.8s cubic-bezier(.2,.75,.2,1) forwards rise;animation-delay:calc(var(--i,0)*70ms + 80ms);transform:translateY(8px)}@keyframes rise{to{opacity:1;transform:none}}#lens{opacity:0;animation:1.4s ease-out .5s forwards power}@keyframes power{0%{opacity:0;filter:brightness(2.2)saturate(.3)}18%{opacity:.6}26%{opacity:.25}45%{opacity:.9}to{opacity:1;filter:none}}@media (prefers-reduced-motion:reduce){.rise,#lens{opacity:1;animation:none;transform:none}}</style>
+  <script type="module" crossorigin src="./assets/index.js"></script>
+</head>
+<body>
+<div id="fit">
+<div id="plugin" role="application" aria-label="KALLOS Ambient Scoring Engine">
+  <span class="screw" style="left:6px;top:6px;--r:20deg"></span><span class="screw" style="right:6px;top:6px;--r:-40deg"></span>
+  <span class="screw" style="left:6px;bottom:6px;--r:70deg"></span><span class="screw" style="right:6px;bottom:6px;--r:10deg"></span>
+
+  <div id="top">
+    <div class="brand rise" style="--i:0">
+      <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+        <defs>
+          <linearGradient id="bdg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b3c40"/><stop offset="1" stop-color="#141516"/></linearGradient>
+          <linearGradient id="bdgIn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0c0c0d"/><stop offset="1" stop-color="#1c1d1f"/></linearGradient>
+          <linearGradient id="kmark" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3efe8"/><stop offset="1" stop-color="#9c9890"/></linearGradient>
+        </defs>
+        <circle cx="18" cy="18" r="17" fill="url(#bdg)" stroke="#000" stroke-width=".8"/>
+        <circle cx="18" cy="18" r="16.2" fill="none" stroke="rgba(255,255,255,.14)" stroke-width=".6"/>
+        <circle cx="18" cy="18" r="13" fill="url(#bdgIn)"/>
+        <path d="M13.5 10.5v15" stroke="url(#kmark)" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M14.5 18c3.2 0 5.2-2.2 6.4-4.2s2.1-3.3 3.6-3.3" fill="none" stroke="url(#kmark)" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M17.2 18.4 23.8 25.5" stroke="url(#kmark)" stroke-width="2.2" stroke-linecap="round"/>
+        <circle cx="25" cy="18" r="1.6" fill="#e07a35"/>
+        <circle cx="25" cy="18" r="3" fill="#e07a35" opacity=".18"/>
+      </svg>
+      <div><div class="wm">KALLOS</div><div class="sub">AMBIENT SCORING ENGINE</div></div>
+    </div>
+    <div class="seg well rise" style="--i:1" role="tablist" aria-label="View">
+      <button role="tab" aria-selected="true" data-view="stage">STAGE</button>
+      <button role="tab" aria-selected="false" data-view="engine">ENGINE</button>
+    </div>
+    <div class="preset well rise" style="--i:2">
+      <button class="arrow" id="prev" aria-label="Previous preset"><svg width="8" height="12" viewBox="0 0 8 12"><path d="M6.5 1.5 2 6l4.5 4.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg></button>
+      <div class="disp" aria-live="polite"><span class="pname" id="pname">CRYSTAL KALLOS</span><span class="pmeta" id="pmeta">01 · PAD · FACTORY</span></div>
+      <button class="arrow" id="next" aria-label="Next preset"><svg width="8" height="12" viewBox="0 0 8 12"><path d="m1.5 1.5 4.5 4.5-4.5 4.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg></button>
+    </div>
+    <button class="cap rise" style="--i:3" id="init">INIT</button>
+    <button class="cap rise" style="--i:3" id="save">SAVE</button>
+    <div class="master rise" style="--i:4" id="masterHost"></div>
+    <div class="meter well rise" style="--i:5" aria-label="Stereo output meter">
+      <div class="lr"><span>L</span><span>R</span></div>
+      <canvas id="meter" style="width:100px;height:18px"></canvas>
+    </div>
+  </div>
+
+  <div id="main">
+    <div class="view active" id="stage">
+      <div class="obs-title rise" style="--i:2">SPECTRAL MORPH <span>OBSERVATORY</span></div>
+      <span class="vlabel" style="left:14px;top:160px">TONE</span>
+      <span class="vlabel" style="left:772px;top:160px">SPACE</span>
+      <div id="obs" class="rise" style="--i:3">
+        <div class="bezel"></div>
+        <div class="seat"></div>
+        <svg class="ring" viewBox="0 0 396 396" id="ring" aria-hidden="true"></svg>
+        <canvas id="lens" aria-label="Morph pad. Drag to move the morph point." role="img"></canvas>
+        <div class="lensglass"></div>
+        <div id="tele"></div>
+        <div class="corner" style="left:-6px;top:0">X · MORPH<span class="v" id="cx">0.620</span></div>
+        <div class="corner" style="right:-6px;top:0;text-align:right">Y · HARMONIC<span class="v" id="cy">0.380</span></div>
+        <div class="corner" style="left:-6px;bottom:0">GLASS<span class="v" style="color:var(--ember)">A</span></div>
+        <div class="corner" style="right:-6px;bottom:0;text-align:right">BREATH<span class="v" style="color:var(--steel)">B</span></div>
+      </div>
+      <div id="status" class="rise" style="--i:6"></div>
+      <div id="stageKnobs"></div>
+      <aside id="lib" class="well rise" style="--i:5" aria-label="Preset library">
+        <header><span>LIBRARY</span><span id="libCount">08</span></header>
+        <div class="list" id="libList"></div>
+      </aside>
+    </div>
+
+    <div class="view" id="engine-view">
+      <div id="engine">
+        <section class="panel">
+          <header><span class="ptitle">OSC A</span><span class="psub">WAVETABLE · GLASS HARMONIC</span><span class="led"></span></header>
+          <div class="screen glass"><svg id="wtA" viewBox="0 0 280 120" preserveAspectRatio="xMidYMid meet"></svg></div>
+          <div class="krow" id="oscAK"></div>
+        </section>
+        <section class="panel">
+          <header><span class="ptitle">OSC B</span><span class="psub">WAVETABLE · BREATH PULSE</span><span class="led s"></span></header>
+          <div class="screen glass"><svg id="wtB" viewBox="0 0 280 120" preserveAspectRatio="xMidYMid meet"></svg></div>
+          <div class="krow" id="oscBK"></div>
+        </section>
+        <section class="panel">
+          <header><span class="ptitle">FILTER</span><span class="psub">ZDF</span>
+            <div class="seg well" id="fmode" style="padding:2px"><button class="on" data-m="LP24">LP24</button><button data-m="LP12">LP12</button><button data-m="BP">BP</button><button data-m="HP">HP</button></div>
+          </header>
+          <div class="screen glass"><svg id="filt" viewBox="0 0 340 120" preserveAspectRatio="none" style="cursor:crosshair;touch-action:none"></svg></div>
+          <div class="krow" id="filtK"></div>
+        </section>
+        <div class="lfos">
+          <section class="panel" id="lfo1">
+            <header><span class="ptitle">LFO 1</span><span class="psub">CUTOFF</span><span class="shapes"></span><button class="rate well">0.25 Hz</button></header>
+            <div class="screen glass"><canvas></canvas></div>
+          </section>
+          <section class="panel" id="lfo2">
+            <header><span class="ptitle">LFO 2</span><span class="psub">MORPH X</span><span class="shapes"></span><button class="rate well">0.10 Hz</button></header>
+            <div class="screen glass"><canvas></canvas></div>
+          </section>
+        </div>
+        <section class="panel">
+          <header><span class="ptitle">HARMONIC STACK</span><span class="psub">ADDITIVE</span><span class="led"></span></header>
+          <div class="faders" id="faders"></div>
+        </section>
+        <section class="panel">
+          <header><span class="ptitle">VOICE</span><span class="psub">UNISON · GLIDE · ENV</span><span class="led s"></span></header>
+          <div class="screen glass"><svg id="env" viewBox="0 0 340 70" preserveAspectRatio="none"></svg></div>
+          <div class="krow" id="voiceK"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div id="dock">
+    <div class="dsec rise" style="--i:6"><div class="dlabel">KEY</div><div class="keys well" id="keys"></div></div>
+    <div class="dsec rise" style="--i:7"><div class="dlabel">OCTAVE</div><div class="seg well" id="oct"><button>I</button><button class="on">II</button><button>III</button></div></div>
+    <div class="dsec rise" style="--i:8"><div class="dlabel">MODE</div><div class="seg well" id="mode"><button class="on">ARP</button><button>CHORD</button></div></div>
+    <div class="dsec rise" style="--i:9"><div class="dlabel">RATE</div><div class="stepper well"><button id="rdn" aria-label="Slower rate">&minus;</button><span id="rate">1/8</span><button id="rup" aria-label="Faster rate">+</button></div></div>
+    <div class="dsec rise" style="--i:10"><div class="dlabel">VOICING</div><div class="seg well s" id="voicing"><button class="on">OCT</button><button>OPEN</button><button>SUS2</button></div></div>
+    <div class="latches rise" style="--i:11">
+      <button class="latch a" id="swDrone" aria-pressed="true"><span class="lens"></span><span class="lbl">DRONE</span><span class="hint">SUSTAIN</span></button>
+      <button class="latch b" id="swSwell" aria-pressed="false"><span class="lens"></span><span class="lbl">SWELL</span><span class="hint">BREATHE</span></button>
+    </div>
+  </div>
+</div>
+</div>
+</body>
 </html>
