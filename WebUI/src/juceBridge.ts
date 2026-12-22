@@ -1,32 +1,38 @@
 import { useSyncExternalStore } from 'react';
 
-// Lightweight, dependency-free binding for the JUCE 9 WebView backend. It uses
-// the same event IDs and payload shapes as juce::WebSliderRelay,
-// juce::WebComboBoxRelay, juce::WebToggleButtonRelay and WebBrowserComponent.
-// A local mock backend keeps the Vite dev server usable in a normal browser.
+// JUCE 9 WebView bridge. This speaks the exact wire protocol used by
+// @juce-framework/webview (getSliderState / getComboBoxState / getToggleState /
+// getNativeFunction) so the native relays and `withNativeFunction` handlers work
+// without any additional runtime dependency. When opened in a plain browser via
+// Vite, a deterministic mock backend keeps the whole interface interactive.
 
 type EventFn = (payload: any) => void;
 type ListenerHandle = unknown;
 
-interface JuceBackendApi {
+interface JuceBackendApi
+{
   addEventListener: (eventId: string, fn: EventFn) => ListenerHandle;
   removeEventListener: (handle: ListenerHandle) => void;
   emitEvent: (eventId: string, payload: unknown) => void;
 }
 
-interface JuceGlobalApi {
+interface JuceGlobalApi
+{
   backend: JuceBackendApi;
   initialisationData?: Record<string, unknown[]>;
   platform?: string[];
 }
 
-declare global {
-  interface Window {
+declare global
+{
+  interface Window
+  {
     __JUCE__?: JuceGlobalApi;
   }
 }
 
-class MockBackend implements JuceBackendApi {
+class MockBackend implements JuceBackendApi
+{
   private listeners = new Map<string, Map<number, EventFn>>();
   private nextId = 1;
 
@@ -66,15 +72,30 @@ function backend(): JuceBackendApi
   return window.__JUCE__?.backend ?? mockBackend;
 }
 
+function hasJuceBackend(): boolean
+{
+  return typeof window !== 'undefined'
+    && window.__JUCE__ !== undefined
+    && window.__JUCE__.backend !== undefined;
+}
+
 export function isJuceBackendActive(): boolean
 {
-  return typeof window !== 'undefined' && window.__JUCE__?.backend !== undefined;
+  return hasJuceBackend();
 }
 
 function initList (name: string): string[]
 {
   const raw = window.__JUCE__?.initialisationData?.[name];
   return Array.isArray (raw) ? raw.map (String) : [];
+}
+
+function hasNativeFunction (name: string): boolean
+{
+  if (! hasJuceBackend())
+    return false;
+  const functions = window.__JUCE__?.initialisationData?.__juce__functions;
+  return Array.isArray (functions) && functions.includes (name);
 }
 
 const clamp01 = (value: number) => Math.max (0, Math.min (1, value));
@@ -95,6 +116,9 @@ abstract class BridgeState
   }
 }
 
+//==============================================================================
+// Slider state (WebSliderRelay)
+//==============================================================================
 export interface SliderProperties
 {
   start: number;
@@ -124,13 +148,23 @@ export class JuceSliderState extends BridgeState
   private props: SliderProperties;
   private scaledValue: number;
 
-  constructor (public readonly name: string, initial?: Partial<SliderProperties>)
+  constructor (public readonly name: string,
+               initial?: Partial<SliderProperties>,
+               mockNormalised?: number)
   {
     super();
     this.props = { ...defaultSliderProperties, ...initial };
     this.scaledValue = this.props.start;
-    this.handle = backend().addEventListener (`__juce__slider${name}`, e => this.handleEvent (e));
-    backend().emitEvent (`__juce__slider${name}`, { eventType: 'requestInitialUpdate' });
+    if (mockNormalised !== undefined)
+      this.scaledValue = this.snapToLegalValue (
+        this.normalisedToScaledValue (clamp01 (mockNormalised)));
+
+    this.handle = backend().addEventListener (
+      `__juce__slider${this.name}`,
+      event => this.handleEvent (event));
+
+    backend().emitEvent (`__juce__slider${this.name}`,
+                         { eventType: 'requestInitialUpdate' });
   }
 
   dispose(): void
@@ -155,15 +189,22 @@ export class JuceSliderState extends BridgeState
     const span = this.props.end - this.props.start;
     if (span === 0)
       return 0;
-    return Math.pow (clamp01 ((this.scaledValue - this.props.start) / span), this.props.skew);
+    const ratio = clamp01 ((this.scaledValue - this.props.start) / span);
+    return Math.pow (ratio, this.props.skew);
+  }
+
+  normalisedToScaledValue (normalisedValue: number): number
+  {
+    const span = this.props.end - this.props.start;
+    const skew = this.props.skew === 0 ? 1 : this.props.skew;
+    return Math.pow (normalisedValue, 1 / skew) * span + this.props.start;
   }
 
   setNormalisedValue (normalised: number): void
   {
-    const span = this.props.end - this.props.start;
-    const raw = this.props.start
-      + Math.pow (clamp01 (normalised), 1 / this.props.skew) * span;
-    this.scaledValue = this.snapToLegalValue (raw);
+    this.scaledValue = this.snapToLegalValue (
+      this.normalisedToScaledValue (clamp01 (normalised)));
+
     backend().emitEvent (`__juce__slider${this.name}`, {
       eventType: 'valueChanged',
       value: this.scaledValue,
@@ -173,12 +214,14 @@ export class JuceSliderState extends BridgeState
 
   sliderDragStarted(): void
   {
-    backend().emitEvent (`__juce__slider${this.name}`, { eventType: 'sliderDragStarted' });
+    backend().emitEvent (`__juce__slider${this.name}`,
+                         { eventType: 'sliderDragStarted' });
   }
 
   sliderDragEnded(): void
   {
-    backend().emitEvent (`__juce__slider${this.name}`, { eventType: 'sliderDragEnded' });
+    backend().emitEvent (`__juce__slider${this.name}`,
+                         { eventType: 'sliderDragEnded' });
   }
 
   private snapToLegalValue (value: number): number
@@ -206,12 +249,15 @@ export class JuceSliderState extends BridgeState
     if (event.eventType === 'propertiesChanged')
     {
       const { eventType: _eventType, ...rest } = event;
-      this.props = { ...this.props, ...rest };
+      this.props = { ...defaultSliderProperties, ...rest };
       this.notify();
     }
   }
 }
 
+//==============================================================================
+// Toggle state (WebToggleButtonRelay)
+//==============================================================================
 export interface ToggleProperties
 {
   name: string;
@@ -226,12 +272,21 @@ export class JuceToggleState extends BridgeState
   private props: ToggleProperties;
   private value = false;
 
-  constructor (public readonly name: string, initial?: Partial<ToggleProperties>)
+  constructor (public readonly name: string,
+               initial?: Partial<ToggleProperties>,
+               mockValue?: boolean)
   {
     super();
     this.props = { ...defaultToggleProperties, ...initial };
-    this.handle = backend().addEventListener (`__juce__toggle${name}`, e => this.handleEvent (e));
-    backend().emitEvent (`__juce__toggle${name}`, { eventType: 'requestInitialUpdate' });
+    if (mockValue !== undefined)
+      this.value = mockValue;
+
+    this.handle = backend().addEventListener (
+      `__juce__toggle${this.name}`,
+      event => this.handleEvent (event));
+
+    backend().emitEvent (`__juce__toggle${this.name}`,
+                         { eventType: 'requestInitialUpdate' });
   }
 
   dispose(): void
@@ -271,12 +326,15 @@ export class JuceToggleState extends BridgeState
     if (event.eventType === 'propertiesChanged')
     {
       const { eventType: _eventType, ...rest } = event;
-      this.props = { ...this.props, ...rest };
+      this.props = { ...defaultToggleProperties, ...rest };
       this.notify();
     }
   }
 }
 
+//==============================================================================
+// ComboBox state (WebComboBoxRelay)
+//==============================================================================
 export interface ComboBoxProperties
 {
   name: string;
@@ -296,12 +354,24 @@ export class JuceComboBoxState extends BridgeState
   private props: ComboBoxProperties;
   private value = 0;
 
-  constructor (public readonly name: string, initial?: Partial<ComboBoxProperties>)
+  constructor (public readonly name: string,
+               initial?: Partial<ComboBoxProperties>,
+               mockIndex?: number)
   {
     super();
     this.props = { ...defaultComboProperties, ...initial };
-    this.handle = backend().addEventListener (`__juce__comboBox${name}`, e => this.handleEvent (e));
-    backend().emitEvent (`__juce__comboBox${name}`, { eventType: 'requestInitialUpdate' });
+    if (mockIndex !== undefined)
+    {
+      const count = this.props.choices.length;
+      this.value = count > 1 ? clamp01 (mockIndex / (count - 1)) : 0;
+    }
+
+    this.handle = backend().addEventListener (
+      `__juce__comboBox${this.name}`,
+      event => this.handleEvent (event));
+
+    backend().emitEvent (`__juce__comboBox${this.name}`,
+                         { eventType: 'requestInitialUpdate' });
   }
 
   dispose(): void
@@ -325,7 +395,7 @@ export class JuceComboBoxState extends BridgeState
   setChoiceIndex (index: number): void
   {
     const count = this.props.choices.length;
-    this.value = count > 1 ? Math.max (0, Math.min (count - 1, index)) / (count - 1) : 0;
+    this.value = count > 1 ? clamp01 (index / (count - 1)) : 0;
     backend().emitEvent (`__juce__comboBox${this.name}`, {
       eventType: 'valueChanged',
       value: this.value,
@@ -348,12 +418,15 @@ export class JuceComboBoxState extends BridgeState
     if (event.eventType === 'propertiesChanged')
     {
       const { eventType: _eventType, ...rest } = event;
-      this.props = { ...this.props, ...rest };
+      this.props = { ...defaultComboProperties, ...rest };
       this.notify();
     }
   }
 }
 
+//==============================================================================
+// Telemetry + Preset library
+//==============================================================================
 export interface PresetEntry
 {
   index: number;
@@ -361,19 +434,22 @@ export interface PresetEntry
   category: string;
   pack: string;
   subtitle: string;
+  accentArgb: number;
 }
 
 export interface HaloTelemetry
 {
-  outputRms: number;
+  outputRmsL: number;
+  outputRmsR: number;
   activeVoices: number;
   presets: PresetEntry[];
   activePreset: number;
   presetCount: number;
   accentArgb: number;
+  initMode: boolean;
 }
 
-const patchNames = [
+const NATIVE_PATCH_NAMES = [
   '01 // CRYSTAL KALLOS',
   '02 // CATHEDRAL CHOIR',
   '03 // SUPERSAW HORIZON',
@@ -398,24 +474,98 @@ const patchNames = [
   '22 // SOLARIS DRIFT',
 ];
 
-export const DEFAULT_PRESETS: PresetEntry[] = patchNames.map ((name, index) => ({
+const NATIVE_CATEGORIES = [
+  'FACTORY', 'FACTORY', 'FACTORY', 'FACTORY', 'FACTORY', 'FACTORY',
+  'PRO', 'PRO', 'PRO', 'PRO', 'PRO', 'PRO',
+  'FACTORY', 'PRO', 'FACTORY', 'FACTORY', 'PRO', 'FACTORY', 'PRO', 'FACTORY', 'PRO', 'PRO',
+];
+
+const NATIVE_PACKS = [
+  'FACTORY', 'FACTORY', 'FACTORY', 'FACTORY', 'FACTORY', 'FACTORY',
+  'PRO // NOCTURNE', 'PRO // NOCTURNE', 'PRO // NOCTURNE',
+  'PRO // AETHER', 'PRO // AETHER', 'PRO // AETHER',
+  'FACTORY', 'PRO // AETHER', 'FACTORY', 'FACTORY', 'PRO // AETHER', 'FACTORY',
+  'PRO // NOCTURNE', 'FACTORY', 'PRO // NOCTURNE', 'PRO // AETHER',
+];
+
+const NATIVE_SUBTITLES = [
+  'WARM GLASS PAD / FDN CLOUD',
+  'VELVET CHOIR / CATHEDRAL TAIL',
+  'WARM ANALOG ENSEMBLE / TAPE DRIFT',
+  'BOWED CELLO / TAPE SATURATION',
+  'FELT HARP / SHIMMER BLOOM',
+  'DARK WARM PAD / FLAT TAPE',
+  'NIGHT TAPE PAD / SATURATED WOBBLE',
+  'DEEP BASS DRONE / SUB HARMONICS',
+  'SOLINA ENSEMBLE / BBD CHORUS',
+  'FELT PIANO / DUSTY SHIMMER CLOUD',
+  'LUSH WARM STRINGS / SOLAR BLOOM',
+  'DARK HORIZON / DEEP FDN TAIL',
+  'WARM WORSHIP FOUNDATION / +12 +7 BLOOM',
+  'LUMINOUS UPPER HARMONIC CLOUD',
+  'DEEP CINEMATIC LOW-END BED',
+  'DETUNED CHORUS PAD / SOFT HF DAMP',
+  'PLUCKED GLASS / CASCADE ARP',
+  'INTIMATE DAMPED FELT HYBRID',
+  'DOTTED-EIGHTH SHIMMER PULSE',
+  'CRYSTALLINE OVERTONE CHIME',
+  'DARK BROODING SCORING DRONE',
+  'WIDE STEREO XY SWEEP PAD',
+];
+
+const NATIVE_ACCENTS = [
+  0xffe8a84c, 0xffebcb8b, 0xffc98a55, 0xffd69a7a, 0xff7fc8d9, 0xffc88b4a,
+  0xffa98bd3, 0xff5ba4cf, 0xffd8c39a, 0xffc6a7a1, 0xfff0b95c, 0xff6e8db8,
+  0xffe3a857, 0xfff5c66b, 0xff5e7fb5, 0xffd69a5a, 0xff8fd8c7, 0xffe8d2b0,
+  0xff9aa8e8, 0xffa7d7ea, 0xff7b6fa8, 0xff6fc7c1,
+];
+
+export const DEFAULT_PRESETS: PresetEntry[] = NATIVE_PATCH_NAMES.map ((name, index) => ({
   index,
   name,
-  category: index < 12 ? 'FACTORY' : ([13, 15, 16, 18, 20].includes (index + 1) ? 'FACTORY' : 'PRO'),
-  pack: index < 6 ? 'FACTORY' : 'PRO',
-  subtitle: 'KALLOS SIGNATURE PATCH',
+  category: NATIVE_CATEGORIES[index] ?? 'FACTORY',
+  pack: NATIVE_PACKS[index] ?? 'FACTORY',
+  subtitle: NATIVE_SUBTITLES[index] ?? 'KALLOS SIGNATURE PATCH',
+  accentArgb: NATIVE_ACCENTS[index] ?? 0xffe8a84c,
 }));
 
 let latestTelemetry: HaloTelemetry = {
-  outputRms: 0.28,
+  outputRmsL: 0.33,
+  outputRmsR: 0.27,
   activeVoices: 6,
   presets: DEFAULT_PRESETS,
   activePreset: 0,
   presetCount: DEFAULT_PRESETS.length,
-  accentArgb: 0xffe8a84c,
+  accentArgb: DEFAULT_PRESETS[0]!.accentArgb,
+  initMode: false,
 };
 
+let lastPresetsJson: string | undefined;
+
 const telemetryListeners = new Set<() => void>();
+
+function notifyTelemetry(): void
+{
+  telemetryListeners.forEach (fn => fn());
+}
+
+function normalisePreset (raw: any, fallbackIndex: number): PresetEntry
+{
+  const index = typeof raw?.index === 'number' ? raw.index : fallbackIndex;
+  const accent = typeof raw?.accentArgb === 'number'
+    ? raw.accentArgb
+    : (NATIVE_ACCENTS[index] ?? 0xffe8a84c);
+  const name = typeof raw?.name === 'string' ? raw.name : `PATCH ${String (index + 1).padStart (2, '0')}`;
+  const category = typeof raw?.category === 'string' ? raw.category : 'FACTORY';
+  return {
+    index,
+    name,
+    category,
+    pack: typeof raw?.pack === 'string' ? raw.pack : category,
+    subtitle: typeof raw?.subtitle === 'string' ? raw.subtitle : 'KALLOS SIGNATURE PATCH',
+    accentArgb: accent,
+  };
+}
 
 function parsePresets (raw: unknown): PresetEntry[]
 {
@@ -424,39 +574,106 @@ function parsePresets (raw: unknown): PresetEntry[]
     try
     {
       const parsed = JSON.parse (raw);
-      if (Array.isArray (parsed))
-        return parsed as PresetEntry[];
+      if (Array.isArray (parsed) && parsed.length > 0)
+        return parsed.map (normalisePreset);
     }
     catch
     {
       return DEFAULT_PRESETS;
     }
   }
-  if (Array.isArray (raw))
-    return raw as PresetEntry[];
+  if (Array.isArray (raw) && raw.length > 0)
+    return raw.map (normalisePreset);
   return DEFAULT_PRESETS;
 }
 
-const telemetryHandle = backend().addEventListener ('haloTelemetry', (payload: any) => {
+const telemetryHandle = backend().addEventListener ('telemetry', (payload: any) =>
+{
   if (! payload || typeof payload !== 'object')
     return;
 
-  const presets = parsePresets (payload.presets);
+  const rawPresets = payload.presetsJson ?? payload.presets;
+  let presets: PresetEntry[];
+  if (typeof rawPresets === 'string')
+  {
+    if (rawPresets === lastPresetsJson)
+    {
+      presets = latestTelemetry.presets;
+    }
+    else
+    {
+      presets = parsePresets (rawPresets);
+      lastPresetsJson = rawPresets;
+    }
+  }
+  else if (Array.isArray (rawPresets) && rawPresets.length > 0)
+  {
+    const serialised = JSON.stringify (rawPresets);
+    if (serialised === lastPresetsJson)
+    {
+      presets = latestTelemetry.presets;
+    }
+    else
+    {
+      presets = parsePresets (rawPresets);
+      lastPresetsJson = serialised;
+    }
+  }
+  else
+  {
+    presets = latestTelemetry.presets;
+  }
+
+  const activePreset = typeof payload.presetIndex === 'number'
+    ? payload.presetIndex
+    : (typeof payload.activePreset === 'number' ? payload.activePreset : 0);
+  const safeActive = Math.max (0, Math.min (presets.length - 1, activePreset));
+  const accentArgb = typeof payload.accentArgb === 'number'
+    ? payload.accentArgb
+    : (presets[safeActive]?.accentArgb ?? 0xffe8a84c);
+
   latestTelemetry = {
-    outputRms: typeof payload.outputRms === 'number' ? payload.outputRms : 0,
+    outputRmsL: typeof payload.outputRmsL === 'number'
+      ? payload.outputRmsL
+      : (typeof payload.outputRms === 'number' ? payload.outputRms : 0),
+    outputRmsR: typeof payload.outputRmsR === 'number'
+      ? payload.outputRmsR
+      : (typeof payload.outputRms === 'number' ? payload.outputRms : 0),
     activeVoices: typeof payload.activeVoices === 'number' ? payload.activeVoices : 0,
     presets,
-    activePreset: typeof payload.activePreset === 'number' ? payload.activePreset : 0,
-    presetCount: typeof payload.presetCount === 'number' ? payload.presetCount : presets.length,
-    accentArgb: typeof payload.accentArgb === 'number' ? payload.accentArgb : 0xffe8a84c,
+    activePreset: safeActive,
+    presetCount: presets.length,
+    accentArgb: accentArgb >>> 0,
+    initMode: payload.initMode === true,
   };
-  telemetryListeners.forEach (fn => fn());
+  notifyTelemetry();
 });
+
+// Gentle mock telemetry so the Vite preview meters and XY field stay alive.
+if (typeof window !== 'undefined' && ! hasJuceBackend())
+{
+  let mockPhase = 0;
+  window.setInterval (() =>
+  {
+    if (hasJuceBackend())
+      return;
+    mockPhase += 0.11;
+    const l = 0.33 + Math.sin (mockPhase) * 0.035 + Math.sin (mockPhase * 2.3) * 0.015;
+    const r = 0.275 + Math.sin (mockPhase * 1.17 + 0.8) * 0.03 + Math.cos (mockPhase * 2.9) * 0.012;
+    latestTelemetry = {
+      ...latestTelemetry,
+      outputRmsL: Math.max (0.04, l),
+      outputRmsR: Math.max (0.04, r),
+      activeVoices: 5 + Math.round ((Math.sin (mockPhase * 0.7) + 1) * 1.6),
+    };
+    notifyTelemetry();
+  }, 120);
+}
 
 function subscribeTelemetry (fn: () => void): () => void
 {
   telemetryListeners.add (fn);
-  return () => telemetryListeners.delete (fn);
+  return () => { telemetryListeners.delete (fn); };
 }
 
 function getTelemetrySnapshot(): HaloTelemetry
@@ -464,9 +681,27 @@ function getTelemetrySnapshot(): HaloTelemetry
   return latestTelemetry;
 }
 
+export function getHaloTelemetry(): HaloTelemetry
+{
+  return latestTelemetry;
+}
+
 export function useHaloTelemetry(): HaloTelemetry
 {
   return useSyncExternalStore (subscribeTelemetry, getTelemetrySnapshot, getTelemetrySnapshot);
+}
+
+/**
+ * Subscribe to a derived slice of telemetry. The selector must return a
+ * primitive or an existing (reference-stable) value, otherwise React's
+ * snapshot equality check will re-render on every telemetry tick.
+ */
+export function useHaloTelemetrySelector<T> (selector: (telemetry: HaloTelemetry) => T): T
+{
+  return useSyncExternalStore (
+    subscribeTelemetry,
+    () => selector (latestTelemetry),
+    () => selector (latestTelemetry));
 }
 
 export function useBridgeValue<T> (state: {
@@ -477,14 +712,96 @@ export function useBridgeValue<T> (state: {
   return useSyncExternalStore (state.subscribe, state.getSnapshot, state.getSnapshot);
 }
 
+//==============================================================================
+// Native function invocation
+//==============================================================================
+let nextInvokeId = 1;
+const pendingInvokes = new Map<number, (value: unknown) => void>();
+let completeListenerInstalled = false;
+
+function ensureCompleteListener(): void
+{
+  if (completeListenerInstalled || ! hasJuceBackend())
+    return;
+  completeListenerInstalled = true;
+  window.__JUCE__!.backend.addEventListener ('__juce__complete', (payload: any) =>
+  {
+    if (! payload || typeof payload !== 'object')
+      return;
+    const id = payload.promiseId;
+    if (typeof id !== 'number')
+      return;
+    const resolve = pendingInvokes.get (id);
+    if (resolve)
+    {
+      pendingInvokes.delete (id);
+      resolve (payload.result);
+    }
+  });
+}
+
+function invokeNative (name: string, ...params: unknown[]): Promise<unknown>
+{
+  if (! hasNativeFunction (name))
+    return Promise.resolve (undefined);
+
+  ensureCompleteListener();
+  const resultId = nextInvokeId++;
+  return new Promise (resolve =>
+  {
+    pendingInvokes.set (resultId, resolve);
+    window.__JUCE__!.backend.emitEvent ('__juce__invoke', {
+      name,
+      params,
+      resultId,
+    });
+    window.setTimeout (() =>
+    {
+      if (pendingInvokes.delete (resultId))
+        resolve (undefined);
+    }, 4000);
+  });
+}
+
 export function selectPreset (index: number): void
 {
-  backend().emitEvent ('haloPresetSelected', { index });
+  const presets = latestTelemetry.presets;
+  const clamped = Math.max (0, Math.min (presets.length - 1, Math.round (index)));
+  latestTelemetry = {
+    ...latestTelemetry,
+    activePreset: clamped,
+    initMode: false,
+    accentArgb: (presets[clamped]?.accentArgb ?? 0xffe8a84c) >>> 0,
+  };
+  notifyTelemetry();
+  void invokeNative ('selectPreset', clamped);
+}
+
+export function initPreset(): void
+{
+  latestTelemetry = {
+    ...latestTelemetry,
+    initMode: true,
+    accentArgb: 0xffe8a84c,
+  };
+  notifyTelemetry();
+  void invokeNative ('initPreset');
+}
+
+export function savePreset(): void
+{
+  void invokeNative ('savePreset');
+}
+
+export function switchNativeTab (tabIndex: 0 | 1): void
+{
+  void invokeNative ('setActiveTab', tabIndex);
 }
 
 export function notifyUiReady(): void
 {
-  backend().emitEvent ('haloUiReady', {});
+  // Kept for callers that want a first-paint hook in dev. The native side
+  // streams telemetry on its own 30 Hz cadence once the page finishes loading.
 }
 
 export function disposeTelemetryBridge(): void
@@ -492,46 +809,52 @@ export function disposeTelemetryBridge(): void
   backend().removeEventListener (telemetryHandle);
 }
 
-// Convenience helpers used by the React shell.
+//==============================================================================
+// State caches + helpers
+//==============================================================================
 const sliderCache = new Map<string, JuceSliderState>();
 const toggleCache = new Map<string, JuceToggleState>();
 const comboCache = new Map<string, JuceComboBoxState>();
 
-export function getSliderState (name: string, initial?: Partial<SliderProperties>): JuceSliderState
+export function getSliderState (name: string,
+                                initial?: Partial<SliderProperties>,
+                                mockNormalised?: number): JuceSliderState
 {
   let state = sliderCache.get (name);
   if (! state)
   {
-    state = new JuceSliderState (name, initial);
+    state = new JuceSliderState (name, initial, mockNormalised);
     sliderCache.set (name, state);
   }
   return state;
 }
 
-export function getToggleState (name: string, initial?: Partial<ToggleProperties>): JuceToggleState
+export function getToggleState (name: string,
+                                mockValue?: boolean): JuceToggleState
 {
   let state = toggleCache.get (name);
   if (! state)
   {
-    state = new JuceToggleState (name, initial);
+    state = new JuceToggleState (name, undefined, mockValue);
     toggleCache.set (name, state);
   }
   return state;
 }
 
-export function getComboBoxState (name: string, initial?: Partial<ComboBoxProperties>): JuceComboBoxState
+export function getComboBoxState (name: string,
+                                  initial?: Partial<ComboBoxProperties>,
+                                  mockIndex?: number): JuceComboBoxState
 {
   let state = comboCache.get (name);
   if (! state)
   {
-    state = new JuceComboBoxState (name, initial);
+    state = new JuceComboBoxState (name, initial, mockIndex);
     comboCache.set (name, state);
   }
   return state;
 }
 
-// Touch the init lists so relay-backed controls are created even if a future
-// layout skips a control. This mirrors the JUCE frontend helper behaviour.
+// Create states for every relay advertised by the native backend up front.
 for (const name of initList ('__juce__sliders'))
   getSliderState (name);
 for (const name of initList ('__juce__toggles'))

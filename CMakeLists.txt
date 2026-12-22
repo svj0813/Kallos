@@ -47,13 +47,16 @@ juce_add_binary_data(KallosAssets
 )
 
 # Embedded Vite/React WebUI. A dedicated namespace/header avoids colliding
-# with the artwork BinaryData used by the native UI.
+# with the artwork BinaryData used by the native UI. Every emitted file under
+# WebUI/dist (JS, CSS, SVG, fonts, ...) is bundled so runtime needs no files
+# on disk.
+file(GLOB_RECURSE HALO_WEBUI_FILES CONFIGURE_DEPENDS
+    RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}
+    WebUI/dist/*)
 juce_add_binary_data(HaloWebUI
     NAMESPACE HaloWebUIData
     HEADER_NAME HaloWebUIData.h
-    SOURCES
-        WebUI/dist/index.html
-        WebUI/dist/assets/index.js
+    SOURCES ${HALO_WEBUI_FILES}
 )
 
 target_sources(Kallos

@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include <HaloWebUIData.h>
 #if __has_include(<BinaryData.h>)
  #include <BinaryData.h>
 #endif
@@ -29,7 +30,6 @@ PluginEditor::PluginEditor (KallosAudioProcessor& p)
 
     // GPU-composited rendering. 60 Hz timer drives repaints; no continuous repaint.
     openGLContext.setContinuousRepainting (false);
-    openGLContext.attachTo (*this);
 
     // ==========================================================================
     // HEADER NAVIGATION & PRESET BROWSER
@@ -167,18 +167,22 @@ PluginEditor::PluginEditor (KallosAudioProcessor& p)
         int pIdx = setlistManager.triggerSlot (setlistManager.getCurrentSlotIndex() - 1, audioProcessor.apvts);
         audioProcessor.triggerPresetTransition();
         currentPresetIdx = pIdx;
+        webInitMode = false;
         presetSelector.setSelectedId (pIdx + 1, juce::dontSendNotification);
         stageView.setSelectedPresetIndex (pIdx);
         updateSetlistDisplay();
+        emitWebTelemetry();
     };
     stageView.onNextSong = [this]
     {
         int pIdx = setlistManager.triggerSlot (setlistManager.getCurrentSlotIndex() + 1, audioProcessor.apvts);
         audioProcessor.triggerPresetTransition();
         currentPresetIdx = pIdx;
+        webInitMode = false;
         presetSelector.setSelectedId (pIdx + 1, juce::dontSendNotification);
         stageView.setSelectedPresetIndex (pIdx);
         updateSetlistDisplay();
+        emitWebTelemetry();
     };
     stageView.onPinSong    = [this] { triggerAddSetlistSlotDialog(); };
     stageView.onDeleteSong = [this] { setlistManager.removeCurrentSlot(); updateSetlistDisplay(); };
@@ -205,15 +209,7 @@ PluginEditor::PluginEditor (KallosAudioProcessor& p)
 
     prevPresetButton.onClick = [this] { loadPresetIndex (currentPresetIdx - 1); };
     nextPresetButton.onClick = [this] { loadPresetIndex (currentPresetIdx + 1); };
-    initPresetButton.onClick = [this]
-    {
-        HaloPresetBank::loadInitSawPatch (audioProcessor.apvts);
-        audioProcessor.triggerPresetTransition();
-        audioProcessor.uiAccentArgb.store (juce::Colour (0xffE8A84C).getARGB(), std::memory_order_relaxed);
-        presetSelector.setText ("INIT // RAW SAW", juce::dontSendNotification);
-        stageView.setSelectedPresetIndex (-1);
-        repaint();
-    };
+    initPresetButton.onClick = [this] { activateInitPreset(); };
     savePresetButton.onClick = [this] { triggerSavePresetDialog(); };
 
     attachWebParameters();
@@ -237,7 +233,7 @@ PluginEditor::PluginEditor (KallosAudioProcessor& p)
     }
 
     loadPresetIndex (0);
-    setActiveTab (0);
+    setActiveTab (2);
     startTimerHz (60);
 }
 
@@ -259,6 +255,8 @@ void PluginEditor::refreshPresetList (int selectIndex)
         presetSelector.setSelectedId (currentPresetIdx + 1, juce::dontSendNotification);
     }
     stageView.refreshPresets (all, currentPresetIdx);
+    rebuildWebPresetListJson();
+    emitWebTelemetry();
 }
 
 void PluginEditor::loadPresetIndex (int newIndex)
@@ -268,6 +266,7 @@ void PluginEditor::loadPresetIndex (int newIndex)
     if (count == 0) return;
 
     currentPresetIdx = ((newIndex % count) + count) % count;
+    webInitMode = false;
     presetSelector.setSelectedId (currentPresetIdx + 1, juce::dontSendNotification);
     stageView.setSelectedPresetIndex (currentPresetIdx);
     HaloPresetBank::applyPreset (audioProcessor.apvts, currentPresetIdx);
@@ -278,6 +277,21 @@ void PluginEditor::loadPresetIndex (int newIndex)
     // selected signature patch instead of being derived from live morph values.
     const uint32_t accentArgb = HaloPresetBank::getAccentArgbForPresetIndex (currentPresetIdx);
     audioProcessor.uiAccentArgb.store (accentArgb, std::memory_order_relaxed);
+    rebuildWebPresetListJson();
+    emitWebTelemetry();
+    repaint();
+}
+
+void PluginEditor::activateInitPreset()
+{
+    HaloPresetBank::loadInitSawPatch (audioProcessor.apvts);
+    audioProcessor.triggerPresetTransition();
+    audioProcessor.uiAccentArgb.store (juce::Colour (0xffE8A84C).getARGB(), std::memory_order_relaxed);
+    webInitMode = true;
+    presetSelector.setText ("INIT // RAW SAW", juce::dontSendNotification);
+    stageView.setSelectedPresetIndex (-1);
+    rebuildWebPresetListJson();
+    emitWebTelemetry();
     repaint();
 }
 
@@ -291,7 +305,12 @@ void PluginEditor::triggerSavePresetDialog()
     {
         std::unique_ptr<juce::AlertWindow> cleaner (aw);
         if (result == 1 && HaloPresetBank::saveUserPreset (aw->getTextEditorContents ("presetName"), audioProcessor.apvts))
+        {
+            webInitMode = false;
             refreshPresetList (static_cast<int> (HaloPresetBank::getAllPresets().size()) - 1);
+            rebuildWebPresetListJson();
+            emitWebTelemetry();
+        }
     }), false);
 }
 
@@ -367,7 +386,7 @@ void PluginEditor::updateSetlistDisplay()
 
 void PluginEditor::setActiveTab (int tabIndex)
 {
-    currentTab = tabIndex;
+    currentTab = juce::jlimit (0, 2, tabIndex);
 
     stageTabButton.getProperties().set ("active", currentTab == 0);
     synthTabButton.getProperties().set ("active", currentTab == 1);
@@ -379,11 +398,48 @@ void PluginEditor::setActiveTab (int tabIndex)
     const bool isStage = (currentTab == 0);
     const bool isSynth = (currentTab == 1);
     const bool isWeb   = (currentTab == 2);
+    const bool showNative = ! isWeb;
+
+    // Native header / performance chrome is hidden while the embedded WebUI
+    // occupies the full editor canvas. The web UI can call back into STAGE or
+    // ENGINE via the setActiveTab native function.
+    for (auto* c : std::initializer_list<juce::Component*> {
+             &stageTabButton, &synthTabButton, &webTabButton,
+             &prevPresetButton, &nextPresetButton, &presetSelector,
+             &initPresetButton, &savePresetButton,
+             &masterVolSlider, &masterVolLabel })
+        c->setVisible (showNative);
+
+    if (juce::JUCEApplicationBase::isStandaloneApp())
+        audioMidiButton.setVisible (showNative);
+
+    for (auto& b : globalKeyButtons)
+        b.setVisible (showNative);
+    for (auto& b : octaveButtons)
+        b.setVisible (showNative);
+    dronePowerButton.setVisible (showNative);
+    prayerMacroButton.setVisible (showNative);
+
+#if JUCE_DEBUG
+    inspectButton.setVisible (showNative);
+#endif
 
     stageView.setVisible (isStage);
     engineView.setVisible (isSynth);
     midiKeyboard.setVisible (isSynth);
     webView.setVisible (isWeb);
+    if (isWeb)
+    {
+        if (openGLContext.isAttached())
+            openGLContext.detach();
+    }
+    else if (! openGLContext.isAttached())
+    {
+        openGLContext.attachTo (*this);
+    }
+
+    if (isWeb)
+        webView.toFront (false);
 
     resized();
     repaint();
@@ -519,6 +575,12 @@ void PluginEditor::rebuildChassisCache()
 
 void PluginEditor::paint (juce::Graphics& g)
 {
+    if (currentTab == 2)
+    {
+        g.fillAll (juce::Colour (0xff0b0e12));
+        return;
+    }
+
     const float W = static_cast<float> (getWidth());
 
     // Cached procedural brushed anodized chassis
@@ -616,6 +678,12 @@ void PluginEditor::parentHierarchyChanged()
 
 void PluginEditor::resized()
 {
+    if (currentTab == 2)
+    {
+        webView.setBounds (0, 0, getWidth(), getHeight());
+        return;
+    }
+
     rebuildChassisCache();
 
     // Top Header Controls (y = 0..48)
@@ -702,8 +770,9 @@ juce::WebBrowserComponent::Options PluginEditor::makeWebOptions()
     };
 
     auto options = juce::WebBrowserComponent::Options{}
-        .withBackend (juce::WebBrowserComponent::Options::Backend::webview2)
+        .withBackend (juce::WebBrowserComponent::Options::Backend::defaultBackend)
         .withNativeIntegrationEnabled()
+        .withKeepPageLoadedWhenBrowserIsHidden()
         .withOptionsFrom (webDroneRelay)
         .withOptionsFrom (webTimbreRelay)
         .withOptionsFrom (webShimmerRelay)
@@ -716,6 +785,7 @@ juce::WebBrowserComponent::Options PluginEditor::makeWebOptions()
         .withOptionsFrom (webMorphXRelay)
         .withOptionsFrom (webMorphYRelay)
         .withOptionsFrom (webArpStrumRelay)
+        .withOptionsFrom (webDroneOctaveRelay)
         .withOptionsFrom (webArpModeRelay)
         .withOptionsFrom (webArpRateRelay)
         .withOptionsFrom (webArpVoicingRelay)
@@ -735,12 +805,23 @@ juce::WebBrowserComponent::Options PluginEditor::makeWebOptions()
         .withNativeFunction ("initPreset", [this] (const juce::Array<juce::var>&,
                                                    juce::WebBrowserComponent::NativeFunctionCompletion completion)
         {
-            juce::MessageManager::callAsync ([this]
+            juce::MessageManager::callAsync ([this] { activateInitPreset(); });
+            completion ({});
+        })
+        .withNativeFunction ("savePreset", [this] (const juce::Array<juce::var>&,
+                                                   juce::WebBrowserComponent::NativeFunctionCompletion completion)
+        {
+            juce::MessageManager::callAsync ([this] { triggerSavePresetDialog(); });
+            completion ({});
+        })
+        .withNativeFunction ("setActiveTab", [this] (const juce::Array<juce::var>& args,
+                                                     juce::WebBrowserComponent::NativeFunctionCompletion completion)
+        {
+            if (! args.isEmpty())
             {
-                HaloPresetBank::loadInitSawPatch (audioProcessor.apvts);
-                audioProcessor.triggerPresetTransition();
-                repaint();
-            });
+                const int tab = static_cast<int> (args[0]);
+                juce::MessageManager::callAsync ([this, tab] { setActiveTab (tab); });
+            }
             completion ({});
         })
         .withResourceProvider ([getMimeType] (const juce::String& url)
@@ -748,33 +829,47 @@ juce::WebBrowserComponent::Options PluginEditor::makeWebOptions()
         {
             juce::String clean = url.upToFirstOccurrenceOf ("?", false, false)
                                     .upToFirstOccurrenceOf ("#", false, false);
+            clean = juce::URL::removeEscapeChars (clean);
             if (clean == "/" || clean.isEmpty())
                 clean = "/index.html";
             if (clean.startsWith ("/"))
                 clean = clean.substring (1);
 
-            const auto webDist = juce::File::getSpecialLocation (juce::File::currentExecutableFile)
-                                     .getParentDirectory()
-                                     .getParentDirectory()
-                                     .getParentDirectory()
-                                     .getParentDirectory()
-                                     .getChildFile ("WebUI/dist")
-                                     .getChildFile (clean);
-            if (webDist.existsAsFile())
+            const auto fileName = clean.fromLastOccurrenceOf ("/", false, false);
+
+            // All WebUI/dist files are embedded into the binary via
+            // juce_add_binary_data; no WebUI/dist folder is required at runtime.
+            for (int i = 0; i < HaloWebUIData::namedResourceListSize; ++i)
             {
-                juce::MemoryBlock mb;
-                if (webDist.loadFileAsData (mb))
+                const char* resourceName = HaloWebUIData::namedResourceList[i];
+                if (resourceName == nullptr)
+                    continue;
+
+                const char* originalName = HaloWebUIData::getNamedResourceOriginalFilename (resourceName);
+                if (originalName == nullptr)
+                    continue;
+
+                const juce::String original (originalName);
+                if (! original.equalsIgnoreCase (clean) && ! original.equalsIgnoreCase (fileName))
+                    continue;
+
+                int dataSize = 0;
+                if (const char* data = HaloWebUIData::getNamedResource (resourceName, dataSize);
+                    data != nullptr && dataSize > 0)
                 {
-                    std::vector<std::byte> bytes (mb.getSize());
-                    std::memcpy (bytes.data(), mb.getData(), mb.getSize());
+                    std::vector<std::byte> bytes (static_cast<size_t> (dataSize));
+                    std::memcpy (bytes.data(), data, static_cast<size_t> (dataSize));
                     return juce::WebBrowserComponent::Resource { std::move (bytes), getMimeType (clean) };
                 }
             }
 
+            if (! fileName.equalsIgnoreCase ("index.html"))
+                return std::nullopt;
+
             const auto html = juce::String (
-                "<!doctype html><html><body style=\"background:#101113;color:#E8A84C;font-family:sans-serif;"
+                "<!doctype html><html><body style=\"background:#0b0e12;color:#E8A84C;font-family:sans-serif;"
                 "display:flex;align-items:center;justify-content:center;height:100vh;margin:0\">"
-                "<div><h2>KALLOS AMBIENT ENGINE</h2><p>WebUI bridge ready — build WebUI/dist or run Figma Pass 8.</p></div>"
+                "<div><h2>KALLOS AMBIENT ENGINE</h2><p>WebUI bridge ready — build WebUI/dist.</p></div>"
                 "</body></html>");
             std::vector<std::byte> fallback (html.getNumBytesAsUTF8());
             std::memcpy (fallback.data(), html.toRawUTF8(), fallback.size());
@@ -819,6 +914,7 @@ void PluginEditor::attachWebParameters()
     addSlider ("MORPH_X",        webMorphXRelay);
     addSlider ("MORPH_Y",        webMorphYRelay);
     addSlider ("ARP_STRUM_MS",   webArpStrumRelay);
+    addSlider ("DRONE_OCTAVE",   webDroneOctaveRelay);
 
     addCombo ("ARP_MODE",    webArpModeRelay);
     addCombo ("ARP_RATE",    webArpRateRelay);
@@ -835,10 +931,15 @@ void PluginEditor::rebuildWebPresetListJson()
     const auto all = HaloPresetBank::getAllPresets();
     for (int i = 0; i < static_cast<int> (all.size()); ++i)
     {
+        const auto& preset = all[static_cast<size_t> (i)];
         auto* obj = new juce::DynamicObject();
         obj->setProperty ("index", i);
-        obj->setProperty ("name", all[static_cast<size_t> (i)].name);
-        obj->setProperty ("category", all[static_cast<size_t> (i)].category);
+        obj->setProperty ("name", preset.name);
+        obj->setProperty ("category", preset.category);
+        obj->setProperty ("pack", preset.pack.isNotEmpty() ? preset.pack : preset.category);
+        obj->setProperty ("subtitle", preset.subtitle);
+        const uint32_t accent = preset.uiAccentArgb != 0 ? preset.uiAccentArgb : 0xffE8A84C;
+        obj->setProperty ("accentArgb", static_cast<juce::int64> (accent));
         list.add (juce::var (obj));
     }
     webPresetListJson = juce::JSON::toString (juce::var (list), true);
@@ -851,6 +952,12 @@ void PluginEditor::emitWebTelemetry()
     payload->setProperty ("outputRmsR", audioProcessor.outLevelR.load (std::memory_order_relaxed));
     payload->setProperty ("activeVoices", audioProcessor.activeVoices.load (std::memory_order_relaxed));
     payload->setProperty ("presetIndex", currentPresetIdx);
+    payload->setProperty ("initMode", webInitMode);
+    const uint32_t accentArgb = webInitMode
+        ? static_cast<uint32_t> (0xffE8A84C)
+        : HaloPresetBank::getAccentArgbForPresetIndex (currentPresetIdx);
+    payload->setProperty ("accentArgb", static_cast<juce::int64> (accentArgb));
     payload->setProperty ("presetsJson", webPresetListJson);
-    webView.emitEventIfBrowserIsVisible ("telemetry", juce::var (payload));
+    if (webPageLoaded)
+        webView.emitEventIfBrowserIsVisible ("telemetry", juce::var (payload));
 }

@@ -1,0 +1,14 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="8" height="8" viewBox="0 0 8 8" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Slotted fastener" clip-path="url(#clip0_0_54)">
+<path id="Vector" d="M4 7.5C5.933 7.5 7.5 5.933 7.5 4C7.5 2.067 5.933 0.5 4 0.5C2.067 0.5 0.5 2.067 0.5 4C0.5 5.933 2.067 7.5 4 7.5Z" fill="#101419" stroke="#4B555E"/>
+<g id="Vector_2">
+<path d="M2.5 5.5L5.5 2.5Z" fill="black"/>
+<path d="M2.5 5.5L5.5 2.5" stroke-width="0.75" stroke="#69747E"/>
+</g>
+</g>
+<defs>
+<clipPath id="clip0_0_54">
+<rect width="8" height="8" fill="white"/>
+</clipPath>
+</defs>
+</svg>

@@ -1,0 +1,31 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="54" height="54" viewBox="0 0 54 54" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Morph puck" clip-path="url(#clip0_0_4)">
+<path id="Vector" d="M27 54C41.9117 54 54 41.9117 54 27C54 12.0883 41.9117 0 27 0C12.0883 0 0 12.0883 0 27C0 41.9117 12.0883 54 27 54Z" fill="url(#paint0_radial_0_4)"/>
+<path id="Vector_2" opacity="0.54" d="M43.967 25.9316C43.9889 26.2849 44 26.6412 44 27C44 27.3588 43.9889 27.7151 43.967 28.0684M43.4698 22.771C43.2918 22.0758 43.071 21.3978 42.8103 20.7399M41.3555 17.8899C40.9725 17.2877 40.5527 16.7112 40.0992 16.1636M37.8364 13.9008C37.2888 13.4473 36.7123 13.0275 36.1101 12.6445M33.2601 11.1897C32.6022 10.929 31.9242 10.7082 31.229 10.5302M28.0684 10.033C27.7151 10.0111 27.3588 10 27 10C26.6412 10 26.2849 10.0111 25.9316 10.033M22.771 10.5302C22.0758 10.7082 21.3978 10.929 20.7399 11.1897M17.8899 12.6445C17.2877 13.0275 16.7112 13.4473 16.1636 13.9008M13.9008 16.1636C13.4473 16.7112 13.0275 17.2877 12.6445 17.8899M11.1897 20.7399C10.929 21.3978 10.7082 22.0758 10.5302 22.771M10.033 25.9316C10.0111 26.2849 10 26.6412 10 27C10 27.3588 10.0111 27.7151 10.033 28.0684M10.5302 31.229C10.7082 31.9242 10.929 32.6022 11.1897 33.2601M12.6445 36.1101C13.0275 36.7123 13.4473 37.2888 13.9008 37.8364M16.1636 40.0992C16.7112 40.5527 17.2877 40.9725 17.8899 41.3555M20.7399 42.8103C21.3978 43.071 22.0758 43.2918 22.771 43.4698M25.9316 43.967C26.2849 43.9889 26.6412 44 27 44C27.3588 44 27.7151 43.9889 28.0684 43.967M31.229 43.4698C31.9242 43.2918 32.6022 43.071 33.2601 42.8103M36.1101 41.3555C36.7123 40.9725 37.2888 40.5527 37.8364 40.0992M40.0992 37.8364C40.5527 37.2888 40.9725 36.7123 41.3555 36.1101M42.8103 33.2601C43.071 32.6022 43.2918 31.9242 43.4698 31.229" stroke="#A9B9BB"/>
+<path id="Vector_3" d="M27 37C32.5228 37 37 32.5228 37 27C37 21.4772 32.5228 17 27 17C21.4772 17 17 21.4772 17 27C17 32.5228 21.4772 37 27 37Z" fill="#131D24" stroke-width="2" stroke="url(#paint1_linear_0_4)"/>
+<path id="Vector_4" d="M27 31C29.2091 31 31 29.2091 31 27C31 24.7909 29.2091 23 27 23C24.7909 23 23 24.7909 23 27C23 29.2091 24.7909 31 27 31Z" fill="#FFCA7E"/>
+<g id="Vector_5">
+<path d="M27 4V10ZM27 44V50ZM4 27H10ZM44 27H50Z" fill="black"/>
+<path d="M27 4V10M27 44V50M4 27H10M44 27H50" stroke="url(#paint2_linear_0_4)"/>
+</g>
+</g>
+<defs>
+<radialGradient id="paint0_radial_0_4" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(27 27) scale(27)">
+<stop stop-color="#E8A84C" stop-opacity="0.67"/>
+<stop offset="1" stop-color="#E8A84C" stop-opacity="0"/>
+</radialGradient>
+<linearGradient id="paint1_linear_0_4" x1="17" y1="37" x2="37" y2="17" gradientUnits="userSpaceOnUse">
+<stop stop-color="#6FC6F7"/>
+<stop offset="0.55" stop-color="#F1C179"/>
+<stop offset="1" stop-color="#FFE9BE"/>
+</linearGradient>
+<linearGradient id="paint2_linear_0_4" x1="4" y1="50" x2="50" y2="4" gradientUnits="userSpaceOnUse">
+<stop stop-color="#6FC6F7"/>
+<stop offset="0.55" stop-color="#F1C179"/>
+<stop offset="1" stop-color="#FFE9BE"/>
+</linearGradient>
+<clipPath id="clip0_0_4">
+<rect width="54" height="54" fill="white"/>
+</clipPath>
+</defs>
+</svg>

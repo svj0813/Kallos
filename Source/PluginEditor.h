@@ -61,6 +61,7 @@ private:
     void setActiveTab (int tabIndex);
     void refreshPresetList (int selectIndex);
     void loadPresetIndex (int newIndex);
+    void activateInitPreset();
     void triggerSavePresetDialog();
     void triggerAddSetlistSlotDialog();
     void showMidiLearnMenuForParam (juce::Component* target, const juce::String& paramID, const juce::String& displayName);
@@ -85,7 +86,7 @@ private:
 
     juce::Image chassisImage;
 
-    int currentTab = 0;
+    int currentTab = 2;
     int currentPresetIdx = 0;
 
     // Header Navigation & Preset Bar
@@ -134,6 +135,7 @@ private:
     juce::WebSliderRelay webMorphXRelay     { "MORPH_X" };
     juce::WebSliderRelay webMorphYRelay     { "MORPH_Y" };
     juce::WebSliderRelay webArpStrumRelay   { "ARP_STRUM_MS" };
+    juce::WebSliderRelay webDroneOctaveRelay { "DRONE_OCTAVE" }; // AudioParameterInt (0..2)
 
     juce::WebComboBoxRelay webArpModeRelay    { "ARP_MODE" };
     juce::WebComboBoxRelay webArpRateRelay    { "ARP_RATE" };
@@ -145,6 +147,7 @@ private:
 
     bool usingDevServer = false;
     bool webPageLoaded = false;
+    bool webInitMode = false;
     int  webTelemetryTick = 0;
     juce::String webPresetListJson;
 
