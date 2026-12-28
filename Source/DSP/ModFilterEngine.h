@@ -167,58 +167,80 @@ public:
         float freq = juce::jlimit (35.0f, 16500.0f, cutoffHz);
         float q    = 0.65f + juce::jlimit (0.0f, 1.0f, resonanceNorm) * 2.4f;
 
+        const bool modeChanged = (mode != lastMode);
+        const bool coeffChanged = modeChanged || std::abs (freq - lastFreq) > 0.75f || std::abs (q - lastQ) > 0.003f;
+
+        if (coeffChanged)
+        {
+            lastMode = mode;
+            lastFreq = freq;
+            lastQ = q;
+
+            if (mode == 0)
+            {
+                if (modeChanged)
+                {
+                    svfL1.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
+                    svfL2.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
+                    svfR1.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
+                    svfR2.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
+                }
+                svfL1.setCutoffFrequency (freq); svfL2.setCutoffFrequency (freq);
+                svfR1.setCutoffFrequency (freq); svfR2.setCutoffFrequency (freq);
+                svfL1.setResonance (q);          svfL2.setResonance (q * 0.85f);
+                svfR1.setResonance (q);          svfR2.setResonance (q * 0.85f);
+            }
+            else if (mode == 1)
+            {
+                if (modeChanged)
+                {
+                    svfL1.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
+                    svfR1.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
+                }
+                svfL1.setCutoffFrequency (freq);
+                svfR1.setCutoffFrequency (freq);
+                svfL1.setResonance (q);
+                svfR1.setResonance (q);
+            }
+            else if (mode == 2)
+            {
+                if (modeChanged)
+                {
+                    svfL1.setType (juce::dsp::StateVariableTPTFilterType::bandpass);
+                    svfR1.setType (juce::dsp::StateVariableTPTFilterType::bandpass);
+                }
+                svfL1.setCutoffFrequency (freq);
+                svfR1.setCutoffFrequency (freq);
+                svfL1.setResonance (q * 1.15f);
+                svfR1.setResonance (q * 1.15f);
+            }
+            else
+            {
+                if (modeChanged)
+                {
+                    svfL1.setType (juce::dsp::StateVariableTPTFilterType::bandpass);
+                    svfR1.setType (juce::dsp::StateVariableTPTFilterType::bandpass);
+                }
+                svfL1.setCutoffFrequency (freq);
+                svfR1.setCutoffFrequency (freq);
+                svfL1.setResonance (q * 1.25f);
+                svfR1.setResonance (q * 1.25f);
+            }
+        }
+
         if (mode == 0)
         {
-            // Cascaded 24dB/oct Ladder-style Lowpass
-            svfL1.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
-            svfL2.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
-            svfR1.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
-            svfR2.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
-
-            svfL1.setCutoffFrequency (freq); svfL2.setCutoffFrequency (freq);
-            svfR1.setCutoffFrequency (freq); svfR2.setCutoffFrequency (freq);
-            svfL1.setResonance (q);          svfL2.setResonance (q * 0.85f);
-            svfR1.setResonance (q);          svfR2.setResonance (q * 0.85f);
-
             inOutL = svfL2.processSample (0, svfL1.processSample (0, inOutL));
             inOutR = svfR2.processSample (0, svfR1.processSample (0, inOutR));
         }
-        else if (mode == 1)
+        else if (mode == 1 || mode == 2)
         {
-            // Open 12dB/oct Oberheim-style Lowpass
-            svfL1.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
-            svfR1.setType (juce::dsp::StateVariableTPTFilterType::lowpass);
-            svfL1.setCutoffFrequency (freq);
-            svfR1.setCutoffFrequency (freq);
-            svfL1.setResonance (q);
-            svfR1.setResonance (q);
-
-            inOutL = svfL1.processSample (0, inOutL);
-            inOutR = svfR1.processSample (0, inOutR);
-        }
-        else if (mode == 2)
-        {
-            // Bandpass Vocal Formant
-            svfL1.setType (juce::dsp::StateVariableTPTFilterType::bandpass);
-            svfR1.setType (juce::dsp::StateVariableTPTFilterType::bandpass);
-            svfL1.setCutoffFrequency (freq);
-            svfR1.setCutoffFrequency (freq);
-            svfL1.setResonance (q * 1.15f);
-            svfR1.setResonance (q * 1.15f);
-
-            inOutL = svfL1.processSample (0, inOutL) * 1.45f;
-            inOutR = svfR1.processSample (0, inOutR) * 1.45f;
+            const float scale = (mode == 2) ? 1.45f : 1.0f;
+            inOutL = svfL1.processSample (0, inOutL) * scale;
+            inOutR = svfR1.processSample (0, inOutR) * scale;
         }
         else
         {
-            // True ZDF Harmonic Phaser Notch (Input minus Bandpass)
-            svfL1.setType (juce::dsp::StateVariableTPTFilterType::bandpass);
-            svfR1.setType (juce::dsp::StateVariableTPTFilterType::bandpass);
-            svfL1.setCutoffFrequency (freq);
-            svfR1.setCutoffFrequency (freq);
-            svfL1.setResonance (q * 1.25f);
-            svfR1.setResonance (q * 1.25f);
-
             inOutL = inOutL - svfL1.processSample (0, inOutL) * 0.90f;
             inOutR = inOutR - svfR1.processSample (0, inOutR) * 0.90f;
         }
@@ -226,4 +248,7 @@ public:
 
 private:
     juce::dsp::StateVariableTPTFilter<float> svfL1, svfL2, svfR1, svfR2;
+    float lastFreq = -1.0f;
+    float lastQ = -1.0f;
+    int lastMode = -1;
 };

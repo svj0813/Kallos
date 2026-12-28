@@ -4,3 +4,5 @@ build/
 *.so
 *.vst3
 build-release/
+WebUI/node_modules/
+.opencode/

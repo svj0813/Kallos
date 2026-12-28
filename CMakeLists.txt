@@ -86,6 +86,8 @@ target_sources(Kallos
         Source/DSP/SetlistManager.h
 )
 
+target_compile_options(Kallos PRIVATE $<$<CONFIG:Release>:-O3 -ffast-math -fno-finite-math-only>)
+
 target_compile_definitions(Kallos
     PUBLIC
         JUCE_USE_CURL=0

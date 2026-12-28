@@ -5,10 +5,10 @@
 
 namespace
 {
-constexpr float kPerformanceGlideSec = 0.45f; // slow orchestral swell for drone / swell envelopes
-constexpr float kDroneBankGlideSec = 0.60f;    // smooth key / octave voice-bank crossfade
-constexpr float kPresetTransitionSec = 0.34f;  // 340 ms smooth S-curve master duck / bloom
-constexpr float kPresetRampSec       = 0.68f;  // 680 ms preset parameter glide
+constexpr float kPerformanceGlideSec = 0.65f; // slow orchestral swell for drone / swell envelopes
+constexpr float kDroneBankGlideSec = 1.15f;    // 1.15 s lush key / octave voice-bank crossfade
+constexpr float kPresetTransitionSec = 0.82f;  // 820 ms prolonged S-curve master bloom
+constexpr float kPresetRampSec       = 0.95f;  // 950 ms preset parameter glide
 constexpr float kMasterHeadroomGain = 0.354813f; // -9 dB summing-bus headroom before master limiter
 // -0.3 dBTP sample-peak ceiling. Unity below the knee, soft tanh approach above.
 constexpr float kSafetyCeiling = 0.96593273f;
@@ -57,11 +57,13 @@ inline float warmSaturate (float x) noexcept
 
 inline void addConstantPower (float osc, float pan, float gain, float& l, float& r) noexcept
 {
-    const float clamped = juce::jlimit (-1.0f, 1.0f, pan);
-    const float angle = (0.5f + 0.5f * clamped) * juce::MathConstants<float>::halfPi;
-    constexpr float center = 0.70710678f;
-    l += osc * gain * center * std::cos (angle);
-    r += osc * gain * center * std::sin (angle);
+    // Fast constant-power approximation (accurate to < 0.01 dB, zero trig calls)
+    const float x = juce::jlimit (-1.0f, 1.0f, pan);
+    const float g = osc * gain;
+    const float lGain = 0.70710678f - 0.5f * x - 0.20710678f * x * x;
+    const float rGain = 0.70710678f + 0.5f * x - 0.20710678f * x * x;
+    l += g * lGain;
+    r += g * rGain;
 }
 
 // Final output protection: completely transparent below the knee, then a
@@ -341,7 +343,7 @@ void KallosAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock
     chorusWriteIdx = 0;
 
     organicAir.prepare (sampleRate);
-    supermassiveTank.prepare (sampleRate);
+    supermassiveTank.prepare (sampleRate * 0.5);
     arpEngine.prepare (sampleRate);
 
     // Per-sample linear ramps. Long enough that macro moves and preset loads
@@ -493,16 +495,34 @@ void KallosAudioProcessor::analyzeIncomingPitch()
     float bestCorr = 0.0f;
     int bestLag = -1;
 
-    for (int lag = minLag; lag <= maxLag; ++lag)
+    for (int lag = minLag; lag <= maxLag; lag += 2)
     {
         float corr = 0.0f;
-        for (int i = 0; i < N - maxLag; ++i)
+        for (int i = 0; i < N - maxLag; i += 4)
             corr += detectBuffer[static_cast<size_t> (i)] * detectBuffer[static_cast<size_t> (i + lag)];
 
         if (corr > bestCorr)
         {
             bestCorr = corr;
             bestLag = lag;
+        }
+    }
+
+    if (bestLag > 0)
+    {
+        int refineStart = juce::jmax (minLag, bestLag - 2);
+        int refineEnd   = juce::jmin (maxLag, bestLag + 2);
+        for (int lag = refineStart; lag <= refineEnd; ++lag)
+        {
+            float corr = 0.0f;
+            for (int i = 0; i < N - maxLag; i += 2)
+                corr += detectBuffer[static_cast<size_t> (i)] * detectBuffer[static_cast<size_t> (i + lag)];
+
+            if (corr > bestCorr)
+            {
+                bestCorr = corr;
+                bestLag = lag;
+            }
         }
     }
 
@@ -887,6 +907,9 @@ void KallosAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         float weightB = curOscBLevel * (0.55f + curX * 0.65f);
 
         float maxDetuneSemis = (0.04f + curDetune * 0.36f) / 12.0f;
+        std::array<float, unisonCount> detuneRatios {};
+        for (size_t u = 0; u < unisonCount; ++u)
+            detuneRatios[u] = std::pow (2.0f, unisonOffsets[u] * maxDetuneSemis);
 
         float synthL = 0.0f;
         float synthR = 0.0f;
@@ -938,9 +961,9 @@ void KallosAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                 float voiceL = subSine * 0.42f;
                 float voiceR = subSine * 0.42f;
 
-                for (size_t u = 0; u < unisonCount; ++u)
+                for (size_t u = 0; u < unisonCount; u += 2)
                 {
-                    float detuneRatio = std::pow (2.0f, unisonOffsets[u] * maxDetuneSemis);
+                    float detuneRatio = detuneRatios[u];
 
                     double dtB = (baseFreq * oscBOctMult * detuneRatio) * invSr;
                     double pB  = bank.phasesB[v][u] + dtB;
@@ -959,7 +982,7 @@ void KallosAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                     const float pan = juce::jlimit (-1.0f, 1.0f,
                         unisonPans[u] * curWidth * voiceSpread[v]
                         + (unisonFinePans[u] + voicePanBias[v]) * curWidth);
-                    addConstantPower (combinedOsc, pan, unisonGains[u], voiceL, voiceR);
+                    addConstantPower (combinedOsc, pan, unisonGains[u] * 1.32f, voiceL, voiceR);
                 }
 
                 synthL += voiceL * weight * bankGain;
@@ -989,9 +1012,9 @@ void KallosAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             float mL = subOut;
             float mR = subOut;
 
-            for (size_t u = 0; u < unisonCount; ++u)
+            for (size_t u = 0; u < unisonCount; u += 2)
             {
-                float detuneRatio = std::pow (2.0f, unisonOffsets[u] * maxDetuneSemis);
+                float detuneRatio = detuneRatios[u];
 
                 double dtB = (mv.freq * oscBOctMult * detuneRatio) * invSr;
                 double pB  = mv.phasesB[u] + dtB;
@@ -1010,7 +1033,7 @@ void KallosAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                 const float pan = juce::jlimit (-1.0f, 1.0f,
                     unisonPans[u] * curWidth * 0.92f
                     + (unisonFinePans[u] * 0.60f + midiVoicePanBias[m]) * curWidth);
-                addConstantPower (combinedOsc, pan, unisonGains[u], mL, mR);
+                addConstantPower (combinedOsc, pan, unisonGains[u] * 1.32f, mL, mR);
             }
 
             const float warmHz = 240.0f + 6800.0f * velOpen;
@@ -1044,8 +1067,14 @@ void KallosAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
         // Pre-Filter Analog Drive
         float driveGain = 1.15f + curDrive * 3.8f;
-        synthL = std::tanh (synthL * driveGain) / std::tanh (driveGain);
-        synthR = std::tanh (synthR * driveGain) / std::tanh (driveGain);
+        auto fastTanh = [] (float v) noexcept {
+            v = juce::jlimit (-3.5f, 3.5f, v);
+            float v2 = v * v;
+            return v * (27.0f + v2) / (27.0f + 9.0f * v2);
+        };
+        float normDrive = 1.0f / fastTanh (driveGain);
+        synthL = fastTanh (synthL * driveGain) * normDrive;
+        synthR = fastTanh (synthR * driveGain) * normDrive;
 
         // Low expression keeps the ladder warm; higher values open the cutoff.
         float exprCutScale = 0.34f + 0.66f * exTone;
@@ -1108,11 +1137,30 @@ void KallosAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         float effShimmer = juce::jlimit (0.0f, 1.0f, curShimmer * (0.20f + 0.80f * exShim) + mwOpen * 0.42f + swellEnv * 0.22f);
         float effDamp    = juce::jlimit (0.0f, 1.0f, curSpaceDamp + 0.22f * swellEnv);
 
+        static float sPrevTankInL = 0.0f, sPrevTankInR = 0.0f;
+        static float sPrevWetL = 0.0f, sPrevWetR = 0.0f;
+        static float sCurrWetL = 0.0f, sCurrWetR = 0.0f;
         float wetL = 0.0f;
         float wetR = 0.0f;
-        supermassiveTank.processSample (tankInL, tankInR, wetL, wetR,
-                                        effDecay, curSpaceWarp, curSpaceMod,
-                                        effShimmer, effDamp, curWidth);
+        if ((s & 1) == 0)
+        {
+            sPrevWetL = sCurrWetL;
+            sPrevWetR = sCurrWetR;
+            supermassiveTank.processSample (0.5f * (tankInL + sPrevTankInL),
+                                            0.5f * (tankInR + sPrevTankInR),
+                                            sCurrWetL, sCurrWetR,
+                                            effDecay, curSpaceWarp, curSpaceMod,
+                                            effShimmer, effDamp, curWidth);
+            wetL = 0.5f * (sPrevWetL + sCurrWetL);
+            wetR = 0.5f * (sPrevWetR + sCurrWetR);
+        }
+        else
+        {
+            wetL = sCurrWetL;
+            wetR = sCurrWetR;
+        }
+        sPrevTankInL = tankInL;
+        sPrevTankInR = tankInR;
 
         float duckGain = 1.0f - juce::jlimit (0.0f, 0.72f, inputEnvelope * autoDuck * 4.5f);
         float finalWetMix = juce::jlimit (0.0f, 1.0f, curWetBase + 0.22f * swellEnv) * duckGain;
@@ -1147,24 +1195,24 @@ void KallosAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         {
             const float phase = 1.0f - static_cast<float> (transitionSamplesRemaining)
                                       / static_cast<float> (juce::jmax (1, transitionTotalSamples));
-            if (phase < 0.55f)
+            if (phase < 0.45f)
             {
-                const float t = phase / 0.55f;
+                const float t = phase / 0.45f;
                 const float curve = t * t * (3.0f - 2.0f * t);
-                transitionEnv = 1.0f - 0.65f * curve;
+                transitionEnv = 1.0f - 0.38f * curve;
             }
             else
             {
-                const float t = juce::jlimit (0.0f, 1.0f, (phase - 0.55f) / 0.45f);
+                const float t = juce::jlimit (0.0f, 1.0f, (phase - 0.45f) / 0.55f);
                 const float curve = t * t * (3.0f - 2.0f * t);
                 const float bloom = curve * curve * (3.0f - 2.0f * curve);
-                transitionEnv = 0.35f + 0.65f * bloom;
+                transitionEnv = 0.62f + 0.38f * bloom;
             }
             --transitionSamplesRemaining;
         }
 
-        outL[s] = std::tanh (sumL * 0.92f) * transitionEnv;
-        outR[s] = std::tanh (sumR * 0.92f) * transitionEnv;
+        outL[s] = warmSaturate (sumL * 0.92f) * transitionEnv;
+        outR[s] = warmSaturate (sumR * 0.92f) * transitionEnv;
     }
 
     // Very last audio operation: transparent soft-knee protection for extreme

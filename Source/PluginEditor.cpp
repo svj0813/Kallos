@@ -478,6 +478,13 @@ void PluginEditor::setActiveTab (int tabIndex)
 
 void PluginEditor::timerCallback()
 {
+    if (webView.isVisible())
+    {
+        if (webPageLoaded && (++webTelemetryTick % 2 == 0))
+            emitWebTelemetry();
+        return;
+    }
+
     int activeKey = static_cast<int> (*audioProcessor.apvts.getRawParameterValue ("DRONE_KEY"));
     int activeOct = static_cast<int> (*audioProcessor.apvts.getRawParameterValue ("DRONE_OCTAVE"));
 

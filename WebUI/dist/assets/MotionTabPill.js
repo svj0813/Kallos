@@ -1,0 +1,1 @@
+import{t as e}from"./MotionConfig.js";import{t}from"./proxy.js";import{n}from"./index.js";var r=n();function i(){return r.jsx(e,{reducedMotion:`user`,children:r.jsx(t.span,{className:`tab-pill`,layoutId:`kallos-active-tab`,transition:{type:`spring`,stiffness:420,damping:34}})})}export{i as default};
