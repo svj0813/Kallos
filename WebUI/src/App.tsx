@@ -4,6 +4,7 @@ import { MorphOrb } from './components/MorphOrb';
 import { PresetBrowserView } from './components/PresetBrowserView';
 import { RotaryKnob } from './components/RotaryKnob';
 import { SetlistManagerView } from './components/SetlistManagerView';
+import { SettingsView } from './components/SettingsView';
 import { StageView } from './components/StageView';
 import { TiltPanel } from './components/TiltPanel';
 import { getEngineParam, setEngineParam, subscribeEngineParam } from './juceBridge';
@@ -107,44 +108,6 @@ function MainSynthView ({ parameters, onParameterChange }: MainSynthViewProps)
   );
 }
 
-interface PlaceholderViewProps
-{
-  kicker: string;
-  title: string;
-  note: string;
-  description: string;
-}
-
-function PlaceholderView ({ kicker, title, note, description }: PlaceholderViewProps)
-{
-  return (
-    <TiltPanel className="placeholder-panel" maxTilt={3}>
-      <header className="panel-header">
-        <div>
-          <p className="panel-kicker">{kicker}</p>
-          <h2 className="panel-title">{title}</h2>
-        </div>
-        <p className="panel-note">{note}</p>
-      </header>
-
-      <div className="placeholder-body">
-        <div className="placeholder-well">
-          <span className="placeholder-badge">SHELL PLACEHOLDER</span>
-          <p className="placeholder-text">{description}</p>
-        </div>
-      </div>
-    </TiltPanel>
-  );
-}
-
-const PLACEHOLDER_VIEWS: Record<Exclude<TabId, 'synth' | 'stage' | 'presets' | 'setlist'>, Omit<PlaceholderViewProps, 'kicker'>> = {
-  settings: {
-    title: 'Settings',
-    note: '05 / SYSTEM',
-    description: 'Audio, MIDI and interface settings will appear here. Native audio settings will open from the JUCE WebView bridge.',
-  },
-};
-
 function App ()
 {
   const [activeTab, setActiveTab] = useState<TabId> ('synth');
@@ -238,9 +201,9 @@ function App ()
             <SetlistManagerView />
           )
           : (
-            <PlaceholderView
-              kicker={`0${TABS.findIndex (tab => tab.id === activeTab) + 1} / VIEW`}
-              {...PLACEHOLDER_VIEWS[activeTab]}
+            <SettingsView
+              parameters={parameters}
+              onParameterChange={onParameterChange}
             />
           );
   const pageId = `panel-${activeTab}`;

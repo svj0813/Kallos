@@ -1576,3 +1576,331 @@ img {
   line-height: 1.6;
   color: #aebbc7;
 }
+
+/* ==========================================================================
+   Settings view
+   ========================================================================== */
+.settings-card {
+  border: 1px solid #2d3a45;
+  border-radius: 10px;
+  background: rgba(7, 11, 15, 0.62);
+}
+
+.settings-card-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.settings-card-title {
+  margin: 0;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: 1.2px;
+  color: #e8a84c;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.settings-card-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 8px;
+  line-height: 1;
+  letter-spacing: 0.5px;
+  color: #7d8e9d;
+  text-transform: uppercase;
+}
+
+.settings-card-tag {
+  flex: none;
+  padding: 3px 7px;
+  border: 1px solid #775430;
+  border-radius: 999px;
+  background: #241c13;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 7px;
+  line-height: 1;
+  letter-spacing: 0.7px;
+  color: #ffe2b4;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.settings-card-tag.preview {
+  border-color: #2d3a45;
+  background: #0a0f14;
+  color: #8fa0ae;
+}
+
+.settings-tone-card {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 10px 14px 8px;
+}
+
+.settings-tone-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  justify-items: center;
+}
+
+.settings-control {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.settings-control .rotary-knob {
+  width: 100%;
+  gap: 4px;
+}
+
+.settings-control .rotary-knob-label {
+  font-size: 9px;
+  letter-spacing: 0.7px;
+}
+
+.settings-control .rotary-knob-control {
+  width: 92px;
+  height: 92px;
+}
+
+.settings-control .rotary-knob-readout {
+  min-width: 72px;
+  height: 20px;
+  padding: 0 7px;
+  font-size: 9px;
+}
+
+.settings-control-relay {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 7px;
+  line-height: 1;
+  letter-spacing: 0.6px;
+  color: #60717f;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.settings-lower {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.settings-audio-card,
+.settings-midi-card {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.settings-card-text {
+  margin: 0;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  line-height: 1.55;
+  color: #aebbc7;
+}
+
+.settings-open-button {
+  flex: none;
+  width: 100%;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid #775430;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #322415 0%, #1f1911 100%);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 0.7px;
+  color: #ffe2b4;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.settings-open-button:hover {
+  border-color: #a4612e;
+}
+
+.settings-open-button:focus-visible,
+.settings-midi-button:focus-visible {
+  outline: 1px solid rgba(232, 168, 76, 0.65);
+  outline-offset: 1px;
+}
+
+.settings-card-foot {
+  margin: 0;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 8px;
+  line-height: 1.45;
+  letter-spacing: 0.2px;
+  color: #667887;
+}
+
+.settings-midi-card.learning .settings-midi-status {
+  border-color: #775430;
+  color: #ffe2b4;
+}
+
+.settings-midi-status {
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 5px 8px;
+  border: 1px solid #2d3a45;
+  border-radius: 5px;
+  background: #070a0e;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 8px;
+  line-height: 1.2;
+  letter-spacing: 0.3px;
+  color: #8fa0ae;
+}
+
+.settings-midi-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: #2d3a45 #080b0e;
+}
+
+.settings-midi-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.settings-midi-scroll::-webkit-scrollbar-track {
+  background: #080b0e;
+  border-radius: 4px;
+}
+
+.settings-midi-scroll::-webkit-scrollbar-thumb {
+  background: #2d3a45;
+  border-radius: 4px;
+}
+
+.settings-midi-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-midi-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 78px auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 3px 6px 3px 8px;
+  border: 1px solid #25313b;
+  border-radius: 5px;
+  background: #0a0f14;
+}
+
+.settings-midi-row.learning {
+  border-color: #775430;
+  background: linear-gradient(90deg, rgba(232, 168, 76, 0.12), rgba(10, 15, 20, 0.92) 64%);
+}
+
+.settings-midi-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 8.5px;
+  letter-spacing: 0.3px;
+  color: #d5dee6;
+  text-transform: uppercase;
+}
+
+.settings-midi-cc {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid #3a4b5a;
+  border-radius: 3px;
+  background: #0f151b;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 7.5px;
+  line-height: 1;
+  letter-spacing: 0.4px;
+  color: #ffd9a1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.settings-midi-cc.unbound {
+  border-color: #25313b;
+  color: #667887;
+}
+
+.settings-midi-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+}
+
+.settings-midi-button {
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid #2d3a45;
+  border-radius: 4px;
+  background: #0f151b;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 7.5px;
+  line-height: 1;
+  letter-spacing: 0.5px;
+  color: #9fb2c2;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.settings-midi-button:hover:not(:disabled) {
+  border-color: #775430;
+  color: #ffe2b4;
+}
+
+.settings-midi-button.learning {
+  border-color: #775430;
+  background: #241c13;
+  color: #ffe2b4;
+}
+
+.settings-midi-button.clear:hover:not(:disabled) {
+  border-color: #6b3535;
+  color: #ff9c9c;
+}
+
+.settings-midi-button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
