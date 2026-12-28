@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import orbitalSignature from './assets/orbital-signature.svg';
 import { MorphOrb } from './components/MorphOrb';
+import { PresetBrowserView } from './components/PresetBrowserView';
 import { RotaryKnob } from './components/RotaryKnob';
 import { StageView } from './components/StageView';
 import { TiltPanel } from './components/TiltPanel';
@@ -135,12 +136,7 @@ function PlaceholderView ({ kicker, title, note, description }: PlaceholderViewP
   );
 }
 
-const PLACEHOLDER_VIEWS: Record<Exclude<TabId, 'synth' | 'stage'>, Omit<PlaceholderViewProps, 'kicker'>> = {
-  presets: {
-    title: 'Preset Browser',
-    note: '03 / LIBRARY',
-    description: 'The factory and user preset library will appear here. Preset selection will use the existing JUCE preset relays.',
-  },
+const PLACEHOLDER_VIEWS: Record<Exclude<TabId, 'synth' | 'stage' | 'presets'>, Omit<PlaceholderViewProps, 'kicker'>> = {
   setlist: {
     title: 'Setlist Manager',
     note: '04 / SETS',
@@ -237,12 +233,16 @@ function App ()
           onParameterChange={onParameterChange}
         />
       )
-      : (
-        <PlaceholderView
-          kicker={`0${TABS.findIndex (tab => tab.id === activeTab) + 1} / VIEW`}
-          {...PLACEHOLDER_VIEWS[activeTab]}
-        />
-      );
+      : activeTab === 'presets'
+        ? (
+          <PresetBrowserView onParameterChange={onParameterChange} />
+        )
+        : (
+          <PlaceholderView
+            kicker={`0${TABS.findIndex (tab => tab.id === activeTab) + 1} / VIEW`}
+            {...PLACEHOLDER_VIEWS[activeTab]}
+          />
+        );
   const pageId = `panel-${activeTab}`;
   const tabId = `tab-${activeTab}`;
 
