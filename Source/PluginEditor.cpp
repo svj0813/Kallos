@@ -785,6 +785,7 @@ juce::WebBrowserComponent::Options PluginEditor::makeWebOptions()
         .withOptionsFrom (webMasterGainRelay)
         .withOptionsFrom (webMorphXRelay)
         .withOptionsFrom (webMorphYRelay)
+        .withOptionsFrom (webOscAPosRelay)
         .withOptionsFrom (webArpStrumRelay)
         .withOptionsFrom (webDroneOctaveRelay)
         .withOptionsFrom (webArpModeRelay)
@@ -945,6 +946,7 @@ void PluginEditor::attachWebParameters()
     addSlider ("MASTER_VOL",     webMasterGainRelay);
     addSlider ("MORPH_X",        webMorphXRelay);
     addSlider ("MORPH_Y",        webMorphYRelay);
+    addSlider ("OSC_A_POS",      webOscAPosRelay);
     addSlider ("ARP_STRUM_MS",   webArpStrumRelay);
     addSlider ("DRONE_OCTAVE",   webDroneOctaveRelay);
 

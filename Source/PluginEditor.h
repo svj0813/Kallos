@@ -134,6 +134,7 @@ private:
     juce::WebSliderRelay webMasterGainRelay { "MASTER_GAIN" }; // MASTER_VOL
     juce::WebSliderRelay webMorphXRelay     { "MORPH_X" };
     juce::WebSliderRelay webMorphYRelay     { "MORPH_Y" };
+    juce::WebSliderRelay webOscAPosRelay    { "OSC_A_POS" };
     juce::WebSliderRelay webArpStrumRelay   { "ARP_STRUM_MS" };
     juce::WebSliderRelay webDroneOctaveRelay { "DRONE_OCTAVE" }; // AudioParameterInt (0..2)
 
