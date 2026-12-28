@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { STAGE_CHOICES } from './parameters';
 
 // JUCE 9 WebView bridge. This speaks the exact wire protocol used by
 // @juce-framework/webview (getSliderState / getComboBoxState / getToggleState /
@@ -390,6 +391,11 @@ export class JuceComboBoxState extends BridgeState
   {
     const last = Math.max (0, this.props.choices.length - 1);
     return Math.round (clamp01 (this.value) * last);
+  }
+
+  getNormalisedValue(): number
+  {
+    return clamp01 (this.value);
   }
 
   setChoiceIndex (index: number): void
@@ -862,12 +868,147 @@ for (const name of initList ('__juce__toggles'))
 for (const name of initList ('__juce__comboBoxes'))
   getComboBoxState (name);
 
+// Plain-browser mock defaults for the Stage relays (native backend owns the real
+// values and choice lists when window.__JUCE__ is present).
+if (! hasJuceBackend())
+{
+  getComboBoxState ('DRONE_KEY',   { choices: [...STAGE_CHOICES.droneKey] }, 0);
+  getComboBoxState ('ARP_MODE',    { choices: [...STAGE_CHOICES.arpMode] }, 0);
+  getComboBoxState ('ARP_RATE',    { choices: [...STAGE_CHOICES.arpRate] }, 1);
+  getComboBoxState ('ARP_VOICING', { choices: [...STAGE_CHOICES.arpVoicing] }, 0);
+  getToggleState ('DRONE_ACTIVE', true);
+  getToggleState ('SWELL_ACTIVE', false);
+}
+
 export function openAudioSettings(): void
 {
   void invokeNative ('openAudioSettings');
 }
 
+//==============================================================================
+// WebUI Parameter <-> JUCE WebSliderRelay bridge (bidirectional, loop-free)
+//==============================================================================
+const PARAM_TO_RELAY: Record<string, string> = {
+  WAVETABLE_POSITION: 'OSC_A_POS',
+  SHIMMER_MIX:        'SHIMMER',
+  REVERB_DECAY:       'SIZE',
+  OUTPUT_GAIN:        'MASTER_GAIN',
+  MORPH_X:            'MORPH_X',
+  MORPH_Y:            'MORPH_Y',
+  DRONE_LEVEL:        'DRONE',
+  DRONE_OCTAVE:       'DRONE_OCTAVE',
+  ARP_STRUM_MS:       'ARP_STRUM_MS',
+};
+
+const PARAM_TO_TOGGLE: Record<string, string> = {
+  DRONE_ACTIVE: 'DRONE_ACTIVE',
+  SWELL_ACTIVE: 'SWELL_ACTIVE',
+};
+
+const PARAM_TO_COMBO: Record<string, string> = {
+  DRONE_KEY:   'DRONE_KEY',
+  ARP_MODE:    'ARP_MODE',
+  ARP_RATE:    'ARP_RATE',
+  ARP_VOICING: 'ARP_VOICING',
+};
+
+const PARAM_TO_APVTS: Record<string, string> = {};
+
+export function getEngineParam (paramId: string, fallback = 0): number
+{
+  const relayName = PARAM_TO_RELAY[paramId];
+  if (relayName)
+    return getSliderState (relayName, undefined, fallback).getNormalisedValue();
+
+  const toggleName = PARAM_TO_TOGGLE[paramId];
+  if (toggleName)
+    return getToggleState (toggleName).getValue() ? 1 : 0;
+
+  const comboName = PARAM_TO_COMBO[paramId];
+  if (comboName)
+    return getComboBoxState (comboName).getNormalisedValue();
+
+  return fallback;
+}
+
+export function getEngineParamChoices (paramId: string, fallback: string[]): string[]
+{
+  const comboName = PARAM_TO_COMBO[paramId];
+  if (! comboName)
+    return fallback;
+
+  const choices = getComboBoxState (comboName).getChoices();
+  return choices.length > 0 ? choices : fallback;
+}
+
+export function subscribeEngineParam (paramId: string, onChange: (normalisedValue: number) => void): () => void
+{
+  const relayName = PARAM_TO_RELAY[paramId];
+  if (relayName)
+  {
+    const state = getSliderState (relayName);
+    return state.subscribe (() =>
+    {
+      onChange (state.getNormalisedValue());
+    });
+  }
+
+  const toggleName = PARAM_TO_TOGGLE[paramId];
+  if (toggleName)
+  {
+    const state = getToggleState (toggleName);
+    return state.subscribe (() =>
+    {
+      onChange (state.getValue() ? 1 : 0);
+    });
+  }
+
+  const comboName = PARAM_TO_COMBO[paramId];
+  if (comboName)
+  {
+    const state = getComboBoxState (comboName);
+    return state.subscribe (() =>
+    {
+      onChange (state.getNormalisedValue());
+    });
+  }
+
+  return () => {};
+}
+
 export function setEngineParam (paramId: string, normalisedValue: number): void
 {
-  void invokeNative ('setParam', paramId, Math.max (0, Math.min (1, normalisedValue)));
+  const clamped = clamp01 (normalisedValue);
+  const relayName = PARAM_TO_RELAY[paramId];
+  if (relayName)
+  {
+    const state = getSliderState (relayName);
+    if (Math.abs (state.getNormalisedValue() - clamped) > 1e-6)
+      state.setNormalisedValue (clamped);
+    return;
+  }
+
+  const toggleName = PARAM_TO_TOGGLE[paramId];
+  if (toggleName)
+  {
+    const state = getToggleState (toggleName);
+    const next = clamped >= 0.5;
+    if (state.getValue() !== next)
+      state.setValue (next);
+    return;
+  }
+
+  const comboName = PARAM_TO_COMBO[paramId];
+  if (comboName)
+  {
+    const state = getComboBoxState (comboName);
+    const last = Math.max (0, state.getChoices().length - 1);
+    const index = last > 0 ? Math.round (clamped * last) : 0;
+    if (state.getChoiceIndex() !== index)
+      state.setChoiceIndex (index);
+    return;
+  }
+
+  const apvtsId = PARAM_TO_APVTS[paramId] ?? paramId;
+  void invokeNative ('setParam', apvtsId, clamped);
 }
