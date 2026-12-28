@@ -443,6 +443,16 @@ export interface PresetEntry
   accentArgb: number;
 }
 
+export interface SetlistEntry
+{
+  index: number;
+  songTitle: string;
+  presetIndex: number;
+  presetName: string;
+  keyIndex: number;
+  octaveIndex: number;
+}
+
 export interface HaloTelemetry
 {
   outputRmsL: number;
@@ -453,6 +463,8 @@ export interface HaloTelemetry
   presetCount: number;
   accentArgb: number;
   initMode: boolean;
+  setlist: SetlistEntry[];
+  activeSetlistSlot: number;
 }
 
 const NATIVE_PATCH_NAMES = [
@@ -535,6 +547,20 @@ export const DEFAULT_PRESETS: PresetEntry[] = NATIVE_PATCH_NAMES.map ((name, ind
   accentArgb: NATIVE_ACCENTS[index] ?? 0xffe8a84c,
 }));
 
+const DEFAULT_SETLIST_RAW: Array<Pick<SetlistEntry, 'songTitle' | 'presetIndex' | 'keyIndex' | 'octaveIndex'>> = [
+  { songTitle: '01 // OPENING ATMOSPHERE', presetIndex: 0, keyIndex: 0, octaveIndex: 1 },
+  { songTitle: '02 // ANTHEM BUILD',       presetIndex: 2, keyIndex: 7, octaveIndex: 0 },
+  { songTitle: '03 // WORSHIP SWELL',      presetIndex: 1, keyIndex: 9, octaveIndex: 1 },
+  { songTitle: '04 // ALTAR PRAYER',       presetIndex: 5, keyIndex: 5, octaveIndex: 0 },
+];
+
+export const DEFAULT_SETLIST: SetlistEntry[] = DEFAULT_SETLIST_RAW.map ((entry, index) => ({
+  index,
+  ...entry,
+  presetName: DEFAULT_PRESETS[entry.presetIndex]?.name
+    ?? `PATCH ${String (entry.presetIndex + 1).padStart (2, '0')}`,
+}));
+
 let latestTelemetry: HaloTelemetry = {
   outputRmsL: 0.33,
   outputRmsR: 0.27,
@@ -544,9 +570,12 @@ let latestTelemetry: HaloTelemetry = {
   presetCount: DEFAULT_PRESETS.length,
   accentArgb: DEFAULT_PRESETS[0]!.accentArgb,
   initMode: false,
+  setlist: DEFAULT_SETLIST,
+  activeSetlistSlot: 0,
 };
 
 let lastPresetsJson: string | undefined;
+let lastSetlistJson: string | undefined;
 
 const telemetryListeners = new Set<() => void>();
 
@@ -591,6 +620,55 @@ function parsePresets (raw: unknown): PresetEntry[]
   if (Array.isArray (raw) && raw.length > 0)
     return raw.map (normalisePreset);
   return DEFAULT_PRESETS;
+}
+
+function normaliseSetlistEntry (raw: any, fallbackIndex: number, presets: PresetEntry[]): SetlistEntry
+{
+  const rawPresetIndex = typeof raw?.presetIndex === 'number' ? Math.round (raw.presetIndex) : 0;
+  const presetIndex = presets.length > 0
+    ? Math.max (0, Math.min (presets.length - 1, rawPresetIndex))
+    : rawPresetIndex;
+  const songTitle = typeof raw?.songTitle === 'string' && raw.songTitle.trim ().length > 0
+    ? raw.songTitle
+    : `SONG ${String (fallbackIndex + 1).padStart (2, '0')}`;
+  const presetName = typeof raw?.presetName === 'string' && raw.presetName.length > 0
+    ? raw.presetName
+    : (presets[presetIndex]?.name ?? `PATCH ${String (presetIndex + 1).padStart (2, '0')}`);
+  const keyIndex = typeof raw?.keyIndex === 'number'
+    ? Math.max (0, Math.min (11, Math.round (raw.keyIndex)))
+    : 0;
+  const octaveIndex = typeof raw?.octaveIndex === 'number'
+    ? Math.max (0, Math.min (2, Math.round (raw.octaveIndex)))
+    : 1;
+
+  return {
+    index: typeof raw?.index === 'number' ? raw.index : fallbackIndex,
+    songTitle,
+    presetIndex,
+    presetName,
+    keyIndex,
+    octaveIndex,
+  };
+}
+
+function parseSetlist (raw: unknown, presets: PresetEntry[]): SetlistEntry[]
+{
+  if (typeof raw === 'string')
+  {
+    try
+    {
+      const parsed = JSON.parse (raw);
+      if (Array.isArray (parsed))
+        return parsed.map ((item, index) => normaliseSetlistEntry (item, index, presets));
+    }
+    catch
+    {
+      return DEFAULT_SETLIST;
+    }
+  }
+  if (Array.isArray (raw))
+    return raw.map ((item, index) => normaliseSetlistEntry (item, index, presets));
+  return DEFAULT_SETLIST;
 }
 
 const telemetryHandle = backend().addEventListener ('telemetry', (payload: any) =>
@@ -638,6 +716,47 @@ const telemetryHandle = backend().addEventListener ('telemetry', (payload: any) 
     ? payload.accentArgb
     : (presets[safeActive]?.accentArgb ?? 0xffe8a84c);
 
+  const rawSetlist = payload.setlistJson ?? payload.setlist;
+  let setlist: SetlistEntry[];
+  if (typeof rawSetlist === 'string')
+  {
+    if (rawSetlist === lastSetlistJson)
+    {
+      setlist = latestTelemetry.setlist;
+    }
+    else
+    {
+      setlist = parseSetlist (rawSetlist, presets);
+      lastSetlistJson = rawSetlist;
+    }
+  }
+  else if (Array.isArray (rawSetlist))
+  {
+    const serialised = JSON.stringify (rawSetlist);
+    if (serialised === lastSetlistJson)
+    {
+      setlist = latestTelemetry.setlist;
+    }
+    else
+    {
+      setlist = parseSetlist (rawSetlist, presets);
+      lastSetlistJson = serialised;
+    }
+  }
+  else
+  {
+    setlist = latestTelemetry.setlist;
+  }
+
+  const rawActiveSlot = typeof payload.setlistSlot === 'number'
+    ? payload.setlistSlot
+    : (typeof payload.activeSetlistSlot === 'number'
+      ? payload.activeSetlistSlot
+      : latestTelemetry.activeSetlistSlot);
+  const safeActiveSlot = setlist.length > 0
+    ? Math.max (0, Math.min (setlist.length - 1, rawActiveSlot))
+    : 0;
+
   latestTelemetry = {
     outputRmsL: typeof payload.outputRmsL === 'number'
       ? payload.outputRmsL
@@ -651,6 +770,8 @@ const telemetryHandle = backend().addEventListener ('telemetry', (payload: any) 
     presetCount: presets.length,
     accentArgb: accentArgb >>> 0,
     initMode: payload.initMode === true,
+    setlist,
+    activeSetlistSlot: safeActiveSlot,
   };
   notifyTelemetry();
 });
@@ -797,6 +918,151 @@ export function initPreset(): void
 export function savePreset(): void
 {
   void invokeNative ('savePreset');
+}
+
+function wrapSetlistIndex (index: number, count: number): number
+{
+  if (count <= 0)
+    return 0;
+  return ((Math.round (index) % count) + count) % count;
+}
+
+function activePresetFromSetlist (presetIndex: number): number
+{
+  const presets = latestTelemetry.presets;
+  if (presets.length === 0)
+    return Math.max (0, presetIndex);
+  return Math.max (0, Math.min (presets.length - 1, presetIndex));
+}
+
+export function triggerSetlistSlot (index: number): void
+{
+  const slots = latestTelemetry.setlist;
+  if (slots.length === 0)
+    return;
+
+  const target = wrapSetlistIndex (index, slots.length);
+  const slot = slots[target]!;
+  const presetIndex = activePresetFromSetlist (slot.presetIndex);
+  const presets = latestTelemetry.presets;
+
+  latestTelemetry = {
+    ...latestTelemetry,
+    activeSetlistSlot: target,
+    activePreset: presetIndex,
+    initMode: false,
+    accentArgb: (presets[presetIndex]?.accentArgb ?? 0xffe8a84c) >>> 0,
+  };
+  notifyTelemetry();
+
+  // The plain-browser preview has no native APVTS; keep the Stage relays in
+  // sync with the slot's key/octave so all views agree.
+  if (! hasJuceBackend())
+  {
+    const keyLast = STAGE_CHOICES.droneKey.length - 1;
+    const octLast = STAGE_CHOICES.droneOctave.length - 1;
+    setEngineParam ('DRONE_KEY', keyLast > 0 ? slot.keyIndex / keyLast : 0);
+    setEngineParam ('DRONE_OCTAVE', octLast > 0 ? slot.octaveIndex / octLast : 0);
+  }
+
+  void invokeNative ('setlistTrigger', target);
+}
+
+export function stepSetlistSlot (delta: number): void
+{
+  const slots = latestTelemetry.setlist;
+  if (slots.length === 0)
+    return;
+  triggerSetlistSlot (latestTelemetry.activeSetlistSlot + delta);
+}
+
+export function reorderSetlistSlot (from: number, to: number): void
+{
+  const slots = latestTelemetry.setlist;
+  if (from < 0 || from >= slots.length || to < 0 || to >= slots.length || from === to)
+    return;
+
+  const next = [...slots];
+  const [moved] = next.splice (from, 1);
+  if (! moved)
+    return;
+  next.splice (to, 0, moved);
+
+  let active = latestTelemetry.activeSetlistSlot;
+  if (active === from)
+    active = to;
+  else if (from < active && to >= active)
+    active -= 1;
+  else if (from > active && to <= active)
+    active += 1;
+
+  latestTelemetry = {
+    ...latestTelemetry,
+    setlist: next.map ((slot, index) => ({ ...slot, index })),
+    activeSetlistSlot: active,
+  };
+  notifyTelemetry();
+  void invokeNative ('setlistReorder', from, to);
+}
+
+export function addSetlistSlot (title?: string): void
+{
+  const slots = latestTelemetry.setlist;
+  const presets = latestTelemetry.presets;
+  const presetIndex = activePresetFromSetlist (latestTelemetry.activePreset);
+  const trimmed = (title ?? '').trim ();
+  const songTitle = trimmed.length > 0
+    ? trimmed
+    : `${String (slots.length + 1).padStart (2, '0')} // NEW SONG`;
+  const keyNorm = getEngineParam ('DRONE_KEY', 0);
+  const octNorm = getEngineParam ('DRONE_OCTAVE', 0.5);
+  const keyLast = STAGE_CHOICES.droneKey.length - 1;
+  const octLast = STAGE_CHOICES.droneOctave.length - 1;
+  const keyIndex = Math.max (0, Math.min (keyLast, Math.round (keyNorm * keyLast)));
+  const octaveIndex = Math.max (0, Math.min (octLast, Math.round (octNorm * octLast)));
+
+  const entry: SetlistEntry = {
+    index: slots.length,
+    songTitle,
+    presetIndex,
+    presetName: presets[presetIndex]?.name
+      ?? `PATCH ${String (presetIndex + 1).padStart (2, '0')}`,
+    keyIndex,
+    octaveIndex,
+  };
+  const next = [...slots, entry];
+  latestTelemetry = {
+    ...latestTelemetry,
+    setlist: next,
+    activeSetlistSlot: next.length - 1,
+  };
+  notifyTelemetry();
+  void invokeNative ('setlistAdd', trimmed);
+}
+
+export function removeSetlistSlot (index: number): void
+{
+  const slots = latestTelemetry.setlist;
+  if (slots.length <= 1 || index < 0 || index >= slots.length)
+    return;
+
+  const next = slots
+    .filter ((_, position) => position !== index)
+    .map ((slot, position) => ({ ...slot, index: position }));
+
+  let active = latestTelemetry.activeSetlistSlot;
+  if (active > index)
+    active -= 1;
+  if (active >= next.length)
+    active = Math.max (0, next.length - 1);
+
+  latestTelemetry = {
+    ...latestTelemetry,
+    setlist: next,
+    activeSetlistSlot: active,
+  };
+  notifyTelemetry();
+  void invokeNative ('setlistRemove', index);
 }
 
 export function switchNativeTab (tabIndex: 0 | 1): void

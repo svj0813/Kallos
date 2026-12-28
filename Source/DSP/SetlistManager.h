@@ -33,11 +33,34 @@ public:
         saveToDisk();
     }
 
-    void removeCurrentSlot()
+    void removeSlot (int index)
     {
         if (slots.size() <= 1) return;
-        slots.erase (slots.begin() + currentSlot);
+        if (index < 0 || index >= static_cast<int> (slots.size())) return;
+        slots.erase (slots.begin() + index);
+        if (currentSlot > index) --currentSlot;
         currentSlot = juce::jlimit (0, static_cast<int> (slots.size()) - 1, currentSlot);
+        saveToDisk();
+    }
+
+    void removeCurrentSlot()
+    {
+        removeSlot (currentSlot);
+    }
+
+    void moveSlot (int from, int to)
+    {
+        const int count = static_cast<int> (slots.size());
+        if (from < 0 || from >= count || to < 0 || to >= count || from == to) return;
+        auto moved = slots[static_cast<size_t> (from)];
+        slots.erase (slots.begin() + from);
+        slots.insert (slots.begin() + to, moved);
+        if (currentSlot == from)
+            currentSlot = to;
+        else if (from < currentSlot && to >= currentSlot)
+            --currentSlot;
+        else if (from > currentSlot && to <= currentSlot)
+            ++currentSlot;
         saveToDisk();
     }
 

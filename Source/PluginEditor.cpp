@@ -162,30 +162,10 @@ PluginEditor::PluginEditor (KallosAudioProcessor& p)
         octaveButtons[static_cast<size_t> (o)].toFront (false);
 
     stageView.onPresetSelected = [this] (int rowIdx) { loadPresetIndex (rowIdx); };
-    stageView.onPrevSong = [this]
-    {
-        int pIdx = setlistManager.triggerSlot (setlistManager.getCurrentSlotIndex() - 1, audioProcessor.apvts);
-        audioProcessor.triggerPresetTransition();
-        currentPresetIdx = pIdx;
-        webInitMode = false;
-        presetSelector.setSelectedId (pIdx + 1, juce::dontSendNotification);
-        stageView.setSelectedPresetIndex (pIdx);
-        updateSetlistDisplay();
-        emitWebTelemetry();
-    };
-    stageView.onNextSong = [this]
-    {
-        int pIdx = setlistManager.triggerSlot (setlistManager.getCurrentSlotIndex() + 1, audioProcessor.apvts);
-        audioProcessor.triggerPresetTransition();
-        currentPresetIdx = pIdx;
-        webInitMode = false;
-        presetSelector.setSelectedId (pIdx + 1, juce::dontSendNotification);
-        stageView.setSelectedPresetIndex (pIdx);
-        updateSetlistDisplay();
-        emitWebTelemetry();
-    };
+    stageView.onPrevSong = [this] { triggerSetlistSlot (setlistManager.getCurrentSlotIndex() - 1); };
+    stageView.onNextSong = [this] { triggerSetlistSlot (setlistManager.getCurrentSlotIndex() + 1); };
     stageView.onPinSong    = [this] { triggerAddSetlistSlotDialog(); };
-    stageView.onDeleteSong = [this] { setlistManager.removeCurrentSlot(); updateSetlistDisplay(); };
+    stageView.onDeleteSong = [this] { setlistManager.removeCurrentSlot(); updateSetlistDisplay(); emitWebTelemetry(); };
     stageView.onMidiLearnRequest = [this] (MidiLearnableSlider& slider, const juce::String& paramID, const juce::String& name)
     {
         showMidiLearnMenuForParam (&slider, paramID, name);
@@ -214,6 +194,7 @@ PluginEditor::PluginEditor (KallosAudioProcessor& p)
 
     attachWebParameters();
     rebuildWebPresetListJson();
+    rebuildWebSetlistJson();
     addChildComponent (webView);
 
     webView.onPageLoaded = [this] (const juce::String&)
@@ -330,8 +311,56 @@ void PluginEditor::triggerAddSetlistSlotDialog()
             int octIdx = static_cast<int> (*audioProcessor.apvts.getRawParameterValue ("DRONE_OCTAVE"));
             setlistManager.addSlot (aw->getTextEditorContents ("songTitle"), currentPresetIdx, keyIdx, octIdx);
             updateSetlistDisplay();
+            emitWebTelemetry();
         }
     }), false);
+}
+
+void PluginEditor::triggerSetlistSlot (int index)
+{
+    if (setlistManager.getSlots().empty())
+        return;
+
+    const int pIdx = setlistManager.triggerSlot (index, audioProcessor.apvts);
+    audioProcessor.triggerPresetTransition();
+    currentPresetIdx = pIdx;
+    webInitMode = false;
+    audioProcessor.uiAccentArgb.store (HaloPresetBank::getAccentArgbForPresetIndex (pIdx),
+                                       std::memory_order_relaxed);
+    presetSelector.setSelectedId (pIdx + 1, juce::dontSendNotification);
+    stageView.setSelectedPresetIndex (pIdx);
+    updateSetlistDisplay();
+    emitWebTelemetry();
+    repaint();
+}
+
+void PluginEditor::addCurrentPresetToSetlist (const juce::String& title)
+{
+    const int keyIdx = static_cast<int> (*audioProcessor.apvts.getRawParameterValue ("DRONE_KEY"));
+    const int octIdx = static_cast<int> (*audioProcessor.apvts.getRawParameterValue ("DRONE_OCTAVE"));
+    juce::String cleanTitle = title.trim();
+    if (cleanTitle.isEmpty())
+    {
+        const int nextNum = static_cast<int> (setlistManager.getSlots().size()) + 1;
+        cleanTitle = juce::String (nextNum).paddedLeft ('0', 2) + " // NEW SONG";
+    }
+    setlistManager.addSlot (cleanTitle, currentPresetIdx, keyIdx, octIdx);
+    updateSetlistDisplay();
+    emitWebTelemetry();
+}
+
+void PluginEditor::removeSetlistSlot (int index)
+{
+    setlistManager.removeSlot (index);
+    updateSetlistDisplay();
+    emitWebTelemetry();
+}
+
+void PluginEditor::reorderSetlistSlot (int from, int to)
+{
+    setlistManager.moveSlot (from, to);
+    updateSetlistDisplay();
+    emitWebTelemetry();
 }
 
 void PluginEditor::showMidiLearnMenuForParam (juce::Component* target,
@@ -382,6 +411,7 @@ void PluginEditor::updateSetlistDisplay()
     {
         stageView.setSongInfo ({}, -1, 0, 0, 0);
     }
+    rebuildWebSetlistJson();
 }
 
 void PluginEditor::setActiveTab (int tabIndex)
@@ -826,6 +856,44 @@ juce::WebBrowserComponent::Options PluginEditor::makeWebOptions()
             }
             completion ({});
         })
+        .withNativeFunction ("setlistTrigger", [this] (const juce::Array<juce::var>& args,
+                                                       juce::WebBrowserComponent::NativeFunctionCompletion completion)
+        {
+            if (! args.isEmpty())
+            {
+                const int idx = static_cast<int> (args[0]);
+                juce::MessageManager::callAsync ([this, idx] { triggerSetlistSlot (idx); });
+            }
+            completion ({});
+        })
+        .withNativeFunction ("setlistAdd", [this] (const juce::Array<juce::var>& args,
+                                                   juce::WebBrowserComponent::NativeFunctionCompletion completion)
+        {
+            const juce::String title = args.isEmpty() ? juce::String() : args[0].toString();
+            juce::MessageManager::callAsync ([this, title] { addCurrentPresetToSetlist (title); });
+            completion ({});
+        })
+        .withNativeFunction ("setlistRemove", [this] (const juce::Array<juce::var>& args,
+                                                      juce::WebBrowserComponent::NativeFunctionCompletion completion)
+        {
+            if (! args.isEmpty())
+            {
+                const int idx = static_cast<int> (args[0]);
+                juce::MessageManager::callAsync ([this, idx] { removeSetlistSlot (idx); });
+            }
+            completion ({});
+        })
+        .withNativeFunction ("setlistReorder", [this] (const juce::Array<juce::var>& args,
+                                                       juce::WebBrowserComponent::NativeFunctionCompletion completion)
+        {
+            if (args.size() >= 2)
+            {
+                const int from = static_cast<int> (args[0]);
+                const int to = static_cast<int> (args[1]);
+                juce::MessageManager::callAsync ([this, from, to] { reorderSetlistSlot (from, to); });
+            }
+            completion ({});
+        })
         .withNativeFunction ("openAudioSettings", [this] (const juce::Array<juce::var>&,
                                                           juce::WebBrowserComponent::NativeFunctionCompletion completion)
         {
@@ -979,6 +1047,37 @@ void PluginEditor::rebuildWebPresetListJson()
     webPresetListJson = juce::JSON::toString (juce::var (list), true);
 }
 
+void PluginEditor::rebuildWebSetlistJson()
+{
+    juce::Array<juce::var> list;
+    const auto& slots = setlistManager.getSlots();
+    const auto all = HaloPresetBank::getAllPresets();
+    const int presetCount = static_cast<int> (all.size());
+    for (int i = 0; i < static_cast<int> (slots.size()); ++i)
+    {
+        const auto& slot = slots[static_cast<size_t> (i)];
+        auto* obj = new juce::DynamicObject();
+        obj->setProperty ("index", i);
+        obj->setProperty ("songTitle", slot.songTitle);
+        obj->setProperty ("presetIndex", slot.presetIndex);
+        juce::String presetName;
+        if (presetCount > 0)
+        {
+            const auto safePreset = static_cast<size_t> (((slot.presetIndex % presetCount) + presetCount) % presetCount);
+            presetName = all[safePreset].name;
+        }
+        else
+        {
+            presetName = "PATCH " + juce::String (slot.presetIndex + 1).paddedLeft ('0', 2);
+        }
+        obj->setProperty ("presetName", presetName);
+        obj->setProperty ("keyIndex", slot.keyIndex);
+        obj->setProperty ("octaveIndex", slot.octaveIndex);
+        list.add (juce::var (obj));
+    }
+    webSetlistJson = juce::JSON::toString (juce::var (list));
+}
+
 void PluginEditor::emitWebTelemetry()
 {
     auto* payload = new juce::DynamicObject();
@@ -992,6 +1091,8 @@ void PluginEditor::emitWebTelemetry()
         : HaloPresetBank::getAccentArgbForPresetIndex (currentPresetIdx);
     payload->setProperty ("accentArgb", static_cast<juce::int64> (accentArgb));
     payload->setProperty ("presetsJson", webPresetListJson);
+    payload->setProperty ("setlistJson", webSetlistJson);
+    payload->setProperty ("setlistSlot", setlistManager.getCurrentSlotIndex());
     if (webPageLoaded)
         webView.emitEventIfBrowserIsVisible ("telemetry", juce::var (payload));
 }

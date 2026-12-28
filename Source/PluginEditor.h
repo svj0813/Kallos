@@ -64,6 +64,10 @@ private:
     void activateInitPreset();
     void triggerSavePresetDialog();
     void triggerAddSetlistSlotDialog();
+    void triggerSetlistSlot (int index);
+    void addCurrentPresetToSetlist (const juce::String& title);
+    void removeSetlistSlot (int index);
+    void reorderSetlistSlot (int from, int to);
     void showMidiLearnMenuForParam (juce::Component* target, const juce::String& paramID, const juce::String& displayName);
     void rebuildChassisCache();
     void updateSetlistDisplay();
@@ -71,6 +75,7 @@ private:
     void attachWebParameters();
     void emitWebTelemetry();
     void rebuildWebPresetListJson();
+    void rebuildWebSetlistJson();
 
     KallosAudioProcessor& audioProcessor;
     BoutiqueLookAndFeel customLookAndFeel;
@@ -151,6 +156,7 @@ private:
     bool webInitMode = false;
     int  webTelemetryTick = 0;
     juce::String webPresetListJson;
+    juce::String webSetlistJson;
 
     HaloWebView webView { makeWebOptions() };
 
