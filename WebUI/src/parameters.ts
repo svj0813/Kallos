@@ -17,6 +17,11 @@ export const PARAMETER_IDS = {
   arpRate: 'ARP_RATE',
   arpVoicing: 'ARP_VOICING',
   arpStrumMs: 'ARP_STRUM_MS',
+  timbre: 'TIMBRE',
+  space: 'SPACE',
+  chorus: 'CHORUS',
+  damp: 'DAMP',
+  air: 'AIR',
 } as const;
 
 export type ParameterId = (typeof PARAMETER_IDS)[keyof typeof PARAMETER_IDS];
@@ -53,6 +58,11 @@ export const DEFAULT_PARAMETERS: ParameterValues = {
   [PARAMETER_IDS.arpRate]: 1 / 3,
   [PARAMETER_IDS.arpVoicing]: 0,
   [PARAMETER_IDS.arpStrumMs]: 18 / 80,
+  [PARAMETER_IDS.timbre]: (0.35 + 1) / 2,
+  [PARAMETER_IDS.space]: 0.58,
+  [PARAMETER_IDS.chorus]: 0.42,
+  [PARAMETER_IDS.damp]: 0.32,
+  [PARAMETER_IDS.air]: 0.14,
 };
 
 export function formatPercent (value: number): string
@@ -83,4 +93,11 @@ export function formatStrumMs (value: number): string
 {
   // 0..1 maps to 0..80 ms.
   return `${Math.round (clamp01 (value) * 80)} ms`;
+}
+
+export function formatBipolarPercent (value: number): string
+{
+  // 0..1 maps to -100% .. +100% for bipolar parameters (FILTER_ENV_AMT).
+  const percent = Math.round ((clamp01 (value) * 2 - 1) * 100);
+  return `${percent > 0 ? '+' : ''}${percent}%`;
 }
