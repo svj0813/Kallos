@@ -453,6 +453,14 @@ export interface SetlistEntry
   octaveIndex: number;
 }
 
+export interface MidiBindingEntry
+{
+  paramId: string;
+  label: string;
+  cc: number;
+  learning: boolean;
+}
+
 export interface HaloTelemetry
 {
   outputRmsL: number;
@@ -465,6 +473,7 @@ export interface HaloTelemetry
   initMode: boolean;
   setlist: SetlistEntry[];
   activeSetlistSlot: number;
+  midiBindings: MidiBindingEntry[];
 }
 
 const NATIVE_PATCH_NAMES = [
@@ -561,6 +570,27 @@ export const DEFAULT_SETLIST: SetlistEntry[] = DEFAULT_SETLIST_RAW.map ((entry, 
     ?? `PATCH ${String (entry.presetIndex + 1).padStart (2, '0')}`,
 }));
 
+const MIDI_LEARNABLE_PARAMS = [
+  { paramId: 'MASTER_VOL', label: 'Master Volume' },
+  { paramId: 'DRONE_LEVEL', label: 'Drone Level' },
+  { paramId: 'SHIMMER_AMT', label: 'Shimmer Octave' },
+  { paramId: 'AMBIENCE_DECAY', label: 'Space Decay' },
+  { paramId: 'AMBIENCE_MIX', label: 'Ambience Mix' },
+  { paramId: 'SPACE_WARP', label: 'Cloud Warp' },
+  { paramId: 'SPACE_MOD', label: 'Tank Mod' },
+  { paramId: 'SPACE_DAMP', label: 'Air Damp' },
+  { paramId: 'MORPH_X', label: 'Texture Morph X' },
+  { paramId: 'MORPH_Y', label: 'Brightness Morph Y' },
+  { paramId: 'AIR_NOISE', label: 'Organic Air' },
+] as const;
+
+export const DEFAULT_MIDI_BINDINGS: MidiBindingEntry[] = MIDI_LEARNABLE_PARAMS.map (entry => ({
+  paramId: entry.paramId,
+  label: entry.label,
+  cc: -1,
+  learning: false,
+}));
+
 let latestTelemetry: HaloTelemetry = {
   outputRmsL: 0.33,
   outputRmsR: 0.27,
@@ -572,10 +602,12 @@ let latestTelemetry: HaloTelemetry = {
   initMode: false,
   setlist: DEFAULT_SETLIST,
   activeSetlistSlot: 0,
+  midiBindings: DEFAULT_MIDI_BINDINGS,
 };
 
 let lastPresetsJson: string | undefined;
 let lastSetlistJson: string | undefined;
+let lastMidiJson: string | undefined;
 
 const telemetryListeners = new Set<() => void>();
 
@@ -671,6 +703,46 @@ function parseSetlist (raw: unknown, presets: PresetEntry[]): SetlistEntry[]
   return DEFAULT_SETLIST;
 }
 
+function normaliseMidiBinding (raw: any, fallbackIndex: number): MidiBindingEntry
+{
+  const fallback = MIDI_LEARNABLE_PARAMS[fallbackIndex % MIDI_LEARNABLE_PARAMS.length]!;
+  const paramId = typeof raw?.paramId === 'string' && raw.paramId.length > 0
+    ? raw.paramId
+    : fallback.paramId;
+  const known = MIDI_LEARNABLE_PARAMS.find (entry => entry.paramId === paramId);
+  const label = known?.label
+    ?? (typeof raw?.label === 'string' && raw.label.length > 0 ? raw.label : paramId);
+  const cc = typeof raw?.cc === 'number' && Number.isFinite (raw.cc)
+    ? Math.max (-1, Math.min (127, Math.round (raw.cc)))
+    : -1;
+  return {
+    paramId,
+    label,
+    cc,
+    learning: raw?.learning === true,
+  };
+}
+
+function parseMidiBindings (raw: unknown): MidiBindingEntry[]
+{
+  if (typeof raw === 'string')
+  {
+    try
+    {
+      const parsed = JSON.parse (raw);
+      if (Array.isArray (parsed) && parsed.length > 0)
+        return parsed.map (normaliseMidiBinding);
+    }
+    catch
+    {
+      return DEFAULT_MIDI_BINDINGS;
+    }
+  }
+  if (Array.isArray (raw) && raw.length > 0)
+    return raw.map (normaliseMidiBinding);
+  return DEFAULT_MIDI_BINDINGS;
+}
+
 const telemetryHandle = backend().addEventListener ('telemetry', (payload: any) =>
 {
   if (! payload || typeof payload !== 'object')
@@ -757,6 +829,38 @@ const telemetryHandle = backend().addEventListener ('telemetry', (payload: any) 
     ? Math.max (0, Math.min (setlist.length - 1, rawActiveSlot))
     : 0;
 
+  const rawMidi = payload.midiJson ?? payload.midiBindings;
+  let midiBindings: MidiBindingEntry[];
+  if (typeof rawMidi === 'string')
+  {
+    if (rawMidi === lastMidiJson)
+    {
+      midiBindings = latestTelemetry.midiBindings;
+    }
+    else
+    {
+      midiBindings = parseMidiBindings (rawMidi);
+      lastMidiJson = rawMidi;
+    }
+  }
+  else if (Array.isArray (rawMidi))
+  {
+    const serialised = JSON.stringify (rawMidi);
+    if (serialised === lastMidiJson)
+    {
+      midiBindings = latestTelemetry.midiBindings;
+    }
+    else
+    {
+      midiBindings = parseMidiBindings (rawMidi);
+      lastMidiJson = serialised;
+    }
+  }
+  else
+  {
+    midiBindings = latestTelemetry.midiBindings;
+  }
+
   latestTelemetry = {
     outputRmsL: typeof payload.outputRmsL === 'number'
       ? payload.outputRmsL
@@ -772,6 +876,7 @@ const telemetryHandle = backend().addEventListener ('telemetry', (payload: any) 
     initMode: payload.initMode === true,
     setlist,
     activeSetlistSlot: safeActiveSlot,
+    midiBindings,
   };
   notifyTelemetry();
 });
@@ -1151,6 +1256,46 @@ export function openAudioSettings(): void
   void invokeNative ('openAudioSettings');
 }
 
+export function startMidiLearn (paramId: string): void
+{
+  latestTelemetry = {
+    ...latestTelemetry,
+    midiBindings: latestTelemetry.midiBindings.map (binding => ({
+      ...binding,
+      learning: binding.paramId === paramId,
+    })),
+  };
+  notifyTelemetry();
+  void invokeNative ('midiLearnStart', paramId);
+}
+
+export function cancelMidiLearn (): void
+{
+  if (! latestTelemetry.midiBindings.some (binding => binding.learning))
+    return;
+
+  latestTelemetry = {
+    ...latestTelemetry,
+    midiBindings: latestTelemetry.midiBindings.map (binding =>
+      binding.learning ? { ...binding, learning: false } : binding),
+  };
+  notifyTelemetry();
+  void invokeNative ('midiLearnCancel');
+}
+
+export function clearMidiCC (paramId: string): void
+{
+  latestTelemetry = {
+    ...latestTelemetry,
+    midiBindings: latestTelemetry.midiBindings.map (binding =>
+      binding.paramId === paramId
+        ? { ...binding, cc: -1, learning: false }
+        : binding),
+  };
+  notifyTelemetry();
+  void invokeNative ('midiClearCC', paramId);
+}
+
 //==============================================================================
 // WebUI Parameter <-> JUCE WebSliderRelay bridge (bidirectional, loop-free)
 //==============================================================================
@@ -1164,6 +1309,11 @@ const PARAM_TO_RELAY: Record<string, string> = {
   DRONE_LEVEL:        'DRONE',
   DRONE_OCTAVE:       'DRONE_OCTAVE',
   ARP_STRUM_MS:       'ARP_STRUM_MS',
+  TIMBRE:             'TIMBRE',
+  SPACE:              'SPACE',
+  CHORUS:             'CHORUS',
+  DAMP:               'DAMP',
+  AIR:                'AIR',
 };
 
 const PARAM_TO_TOGGLE: Record<string, string> = {

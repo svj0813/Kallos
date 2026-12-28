@@ -76,6 +76,7 @@ private:
     void emitWebTelemetry();
     void rebuildWebPresetListJson();
     void rebuildWebSetlistJson();
+    void rebuildWebMidiJson();
 
     KallosAudioProcessor& audioProcessor;
     BoutiqueLookAndFeel customLookAndFeel;
@@ -157,6 +158,7 @@ private:
     int  webTelemetryTick = 0;
     juce::String webPresetListJson;
     juce::String webSetlistJson;
+    juce::String webMidiJson;
 
     HaloWebView webView { makeWebOptions() };
 

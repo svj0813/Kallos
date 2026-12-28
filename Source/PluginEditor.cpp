@@ -195,6 +195,7 @@ PluginEditor::PluginEditor (KallosAudioProcessor& p)
     attachWebParameters();
     rebuildWebPresetListJson();
     rebuildWebSetlistJson();
+    rebuildWebMidiJson();
     addChildComponent (webView);
 
     webView.onPageLoaded = [this] (const juce::String&)
@@ -906,6 +907,44 @@ juce::WebBrowserComponent::Options PluginEditor::makeWebOptions()
             });
             completion ({});
         })
+        .withNativeFunction ("midiLearnStart", [this] (const juce::Array<juce::var>& args,
+                                                       juce::WebBrowserComponent::NativeFunctionCompletion completion)
+        {
+            if (! args.isEmpty())
+            {
+                const juce::String paramId = args[0].toString();
+                juce::MessageManager::callAsync ([this, paramId]
+                {
+                    audioProcessor.startMidiLearn (paramId);
+                    emitWebTelemetry();
+                });
+            }
+            completion ({});
+        })
+        .withNativeFunction ("midiLearnCancel", [this] (const juce::Array<juce::var>&,
+                                                        juce::WebBrowserComponent::NativeFunctionCompletion completion)
+        {
+            juce::MessageManager::callAsync ([this]
+            {
+                audioProcessor.cancelMidiLearn();
+                emitWebTelemetry();
+            });
+            completion ({});
+        })
+        .withNativeFunction ("midiClearCC", [this] (const juce::Array<juce::var>& args,
+                                                    juce::WebBrowserComponent::NativeFunctionCompletion completion)
+        {
+            if (! args.isEmpty())
+            {
+                const juce::String paramId = args[0].toString();
+                juce::MessageManager::callAsync ([this, paramId]
+                {
+                    audioProcessor.clearMidiCC (paramId);
+                    emitWebTelemetry();
+                });
+            }
+            completion ({});
+        })
         .withNativeFunction ("setParam", [this] (const juce::Array<juce::var>& args,
                                                  juce::WebBrowserComponent::NativeFunctionCompletion completion)
         {
@@ -1078,8 +1117,28 @@ void PluginEditor::rebuildWebSetlistJson()
     webSetlistJson = juce::JSON::toString (juce::var (list));
 }
 
+void PluginEditor::rebuildWebMidiJson()
+{
+    juce::Array<juce::var> list;
+    for (int i = 0; i < KallosAudioProcessor::numLearnableParams; ++i)
+    {
+        const juce::String paramId (KallosAudioProcessor::learnableParamIds[static_cast<size_t> (i)]);
+        auto* obj = new juce::DynamicObject();
+        obj->setProperty ("paramId", paramId);
+        juce::String label = paramId;
+        if (auto* param = audioProcessor.apvts.getParameter (paramId))
+            label = param->getName (32);
+        obj->setProperty ("label", label);
+        obj->setProperty ("cc", audioProcessor.getMidiCCForParam (paramId));
+        obj->setProperty ("learning", audioProcessor.isLearningParam (paramId));
+        list.add (juce::var (obj));
+    }
+    webMidiJson = juce::JSON::toString (juce::var (list));
+}
+
 void PluginEditor::emitWebTelemetry()
 {
+    rebuildWebMidiJson();
     auto* payload = new juce::DynamicObject();
     payload->setProperty ("outputRmsL", audioProcessor.outLevelL.load (std::memory_order_relaxed));
     payload->setProperty ("outputRmsR", audioProcessor.outLevelR.load (std::memory_order_relaxed));
@@ -1093,6 +1152,7 @@ void PluginEditor::emitWebTelemetry()
     payload->setProperty ("presetsJson", webPresetListJson);
     payload->setProperty ("setlistJson", webSetlistJson);
     payload->setProperty ("setlistSlot", setlistManager.getCurrentSlotIndex());
+    payload->setProperty ("midiJson", webMidiJson);
     if (webPageLoaded)
         webView.emitEventIfBrowserIsVisible ("telemetry", juce::var (payload));
 }
