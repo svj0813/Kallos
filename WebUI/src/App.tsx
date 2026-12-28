@@ -3,6 +3,7 @@ import orbitalSignature from './assets/orbital-signature.svg';
 import { MorphOrb } from './components/MorphOrb';
 import { PresetBrowserView } from './components/PresetBrowserView';
 import { RotaryKnob } from './components/RotaryKnob';
+import { SetlistManagerView } from './components/SetlistManagerView';
 import { StageView } from './components/StageView';
 import { TiltPanel } from './components/TiltPanel';
 import { getEngineParam, setEngineParam, subscribeEngineParam } from './juceBridge';
@@ -136,12 +137,7 @@ function PlaceholderView ({ kicker, title, note, description }: PlaceholderViewP
   );
 }
 
-const PLACEHOLDER_VIEWS: Record<Exclude<TabId, 'synth' | 'stage' | 'presets'>, Omit<PlaceholderViewProps, 'kicker'>> = {
-  setlist: {
-    title: 'Setlist Manager',
-    note: '04 / SETS',
-    description: 'Setlist ordering and song switching will appear here. Playback state will stay on the native side.',
-  },
+const PLACEHOLDER_VIEWS: Record<Exclude<TabId, 'synth' | 'stage' | 'presets' | 'setlist'>, Omit<PlaceholderViewProps, 'kicker'>> = {
   settings: {
     title: 'Settings',
     note: '05 / SYSTEM',
@@ -237,12 +233,16 @@ function App ()
         ? (
           <PresetBrowserView onParameterChange={onParameterChange} />
         )
-        : (
-          <PlaceholderView
-            kicker={`0${TABS.findIndex (tab => tab.id === activeTab) + 1} / VIEW`}
-            {...PLACEHOLDER_VIEWS[activeTab]}
-          />
-        );
+        : activeTab === 'setlist'
+          ? (
+            <SetlistManagerView />
+          )
+          : (
+            <PlaceholderView
+              kicker={`0${TABS.findIndex (tab => tab.id === activeTab) + 1} / VIEW`}
+              {...PLACEHOLDER_VIEWS[activeTab]}
+            />
+          );
   const pageId = `panel-${activeTab}`;
   const tabId = `tab-${activeTab}`;
 
