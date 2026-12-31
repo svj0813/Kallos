@@ -212,6 +212,8 @@ img {
 .app[data-ui-mode='lite'] *::after {
   transition: none !important;
   animation: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 .tab-pill {
@@ -1705,14 +1707,63 @@ img {
   margin-top: 10px;
 }
 
-.settings-audio-card,
-.settings-midi-card {
-  min-width: 0;
-  min-height: 0;
+/* ==========================================================================
+   Engine Telemetry card (Settings view)
+   ========================================================================== */
+.settings-telemetry-card {
+  flex: none;
   display: flex;
   flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 8px 12px;
+}
+
+.settings-telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
-  padding: 10px 12px;
+}
+
+.settings-telemetry-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 7px;
+  border: 1px solid #2d3a45;
+  border-radius: 5px;
+  background: #070a0e;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.75);
+}
+
+.settings-telemetry-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 7px;
+  line-height: 1;
+  letter-spacing: 0.6px;
+  color: #60717f;
+  text-transform: uppercase;
+}
+
+.settings-telemetry-value {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 10px;
+  line-height: 1;
+  letter-spacing: 0.4px;
+  color: #ffd9a1;
+  white-space: nowrap;
+}
+
+.settings-telemetry-unit {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 7px;
+  line-height: 1;
+  letter-spacing: 0.4px;
+  color: #60717f;
+  white-space: nowrap;
 }
 
 .settings-card-text {
@@ -1756,6 +1807,16 @@ img {
   line-height: 1.45;
   letter-spacing: 0.2px;
   color: #667887;
+}
+
+.settings-audio-card,
+.settings-midi-card {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
 }
 
 .settings-midi-card.learning .settings-midi-status {

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   cancelMidiLearn,
   clearMidiCC,
@@ -64,6 +65,58 @@ const TONE_CONTROLS: ToneControlConfig[] = [
     formatValue: formatPercent,
   },
 ];
+
+//==============================================================================
+// Engine Telemetry readout
+//
+// Subscribes to primitive telemetry slices only, so the card re-renders when
+// the DSP numbers actually change and never pulls the rest of SettingsView
+// into 30 Hz telemetry ticks. Values are rendered in fixed-width monospace
+// cells so updating numbers cannot shift neighbouring layout.
+//==============================================================================
+
+interface TelemetryStatProps
+{
+  label: string;
+  value: string;
+  unit: string;
+}
+
+function TelemetryStat ({ label, value, unit }: TelemetryStatProps)
+{
+  return (
+    <div className="settings-telemetry-stat">
+      <span className="settings-telemetry-label">{label}</span>
+      <span className="settings-telemetry-value" aria-label={`${label} ${value} ${unit}`}>
+        {value}
+      </span>
+      <span className="settings-telemetry-unit">{unit}</span>
+    </div>
+  );
+}
+
+const EngineTelemetryCard = memo (function EngineTelemetryCard ()
+{
+  const dspCpu = useHaloTelemetrySelector (telemetry => telemetry.dspCpuLoadPercent);
+  const blockUs = useHaloTelemetrySelector (telemetry => telemetry.processBlockUs);
+  const overruns = useHaloTelemetrySelector (telemetry => telemetry.deadlineOverrunCount);
+  const voices = useHaloTelemetrySelector (telemetry => telemetry.activeVoices);
+
+  return (
+    <section className="settings-card settings-telemetry-card" aria-label="Engine telemetry">
+      <div className="settings-card-head">
+        <h3 className="settings-card-title">Engine Telemetry</h3>
+        <span className="settings-card-note">Live DSP readout</span>
+      </div>
+      <div className="settings-telemetry-grid">
+        <TelemetryStat label="DSP CPU" value={dspCpu.toFixed (1)} unit="%" />
+        <TelemetryStat label="Block" value={blockUs.toFixed (1)} unit="µs" />
+        <TelemetryStat label="Overruns" value={String (overruns)} unit="" />
+        <TelemetryStat label="Voices" value={String (voices)} unit="" />
+      </div>
+    </section>
+  );
+});
 
 export function SettingsView ({ parameters, onParameterChange }: SettingsViewProps)
 {
@@ -187,6 +240,8 @@ export function SettingsView ({ parameters, onParameterChange }: SettingsViewPro
           </div>
         </section>
       </div>
+
+      <EngineTelemetryCard />
     </TiltPanel>
   );
 }
