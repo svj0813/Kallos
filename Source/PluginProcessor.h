@@ -10,6 +10,16 @@
 #include <cstdint>
 #include <atomic>
 
+// Lock-free, allocation-free real-time DSP profiling counters. Written only on
+// the audio thread; read from the UI/WebUI thread with relaxed atomics.
+struct AudioTelemetry
+{
+    std::atomic<float>    processBlockDurationUs { 0.0f }; // last processBlock wall time
+    std::atomic<float>    dspCpuLoadPercent      { 0.0f }; // % of buffer deadline used
+    std::atomic<uint64_t> deadlineOverrunCount   { 0 };    // blocks slower than deadline
+    std::atomic<uint64_t> blocksProcessed        { 0 };
+};
+
 class KallosAudioProcessor : public juce::AudioProcessor,
                                  private juce::Timer
 {
@@ -68,6 +78,9 @@ public:
     std::atomic<float> outLevelL { 0.0f };
     std::atomic<float> outLevelR { 0.0f };
     std::atomic<float> duckMeter { 0.0f };
+    // Real-time DSP profiling (lock-free reads from UI/WebUI thread)
+    AudioTelemetry telemetry;
+
     // Audio-reactive UI telemetry (lock-free reads from UI/GL thread)
     std::atomic<float> outputRms { 0.0f };
     std::atomic<int>   activeVoices { 0 };

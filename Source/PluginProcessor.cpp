@@ -2,6 +2,7 @@
 #include "PluginEditor.h"
 #include <cmath>
 #include <random>
+#include <chrono>
 
 namespace
 {
@@ -346,6 +347,7 @@ void KallosAudioProcessor::analyzeIncomingPitch()
 
 void KallosAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
 {
+    const auto blockStart = std::chrono::steady_clock::now();
     juce::ScopedNoDenormals noDenormals;
     auto totalNumInputChannels  = getTotalNumInputChannels();
     auto totalNumOutputChannels = getTotalNumOutputChannels();
@@ -625,6 +627,18 @@ void KallosAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
         activeVoices.store (activeSlotRef.getActiveVoiceCount(), std::memory_order_relaxed);
     }
+
+    // Real-time DSP profiling. Atomics only; no allocation and no locking.
+    const auto blockEnd = std::chrono::steady_clock::now();
+    const double durationUs = std::chrono::duration<double, std::micro> (blockEnd - blockStart).count();
+    const double deadlineUs = (currentSampleRate > 0.0 && numSamples > 0)
+        ? (static_cast<double> (numSamples) / currentSampleRate) * 1.0e6
+        : 1.0;
+    telemetry.processBlockDurationUs.store (static_cast<float> (durationUs), std::memory_order_relaxed);
+    telemetry.dspCpuLoadPercent.store (static_cast<float> (durationUs / deadlineUs * 100.0), std::memory_order_relaxed);
+    if (durationUs > deadlineUs)
+        telemetry.deadlineOverrunCount.fetch_add (1, std::memory_order_relaxed);
+    telemetry.blocksProcessed.fetch_add (1, std::memory_order_relaxed);
 }
 
 EngineSlot::Params KallosAudioProcessor::fetchEngineParams()

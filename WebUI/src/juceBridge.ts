@@ -466,6 +466,9 @@ export interface HaloTelemetry
   outputRmsL: number;
   outputRmsR: number;
   activeVoices: number;
+  processBlockUs: number;
+  dspCpuLoadPercent: number;
+  deadlineOverrunCount: number;
   presets: PresetEntry[];
   activePreset: number;
   presetCount: number;
@@ -595,6 +598,9 @@ let latestTelemetry: HaloTelemetry = {
   outputRmsL: 0.33,
   outputRmsR: 0.27,
   activeVoices: 6,
+  processBlockUs: 0,
+  dspCpuLoadPercent: 0,
+  deadlineOverrunCount: 0,
   presets: DEFAULT_PRESETS,
   activePreset: 0,
   presetCount: DEFAULT_PRESETS.length,
@@ -869,6 +875,9 @@ const telemetryHandle = backend().addEventListener ('telemetry', (payload: any) 
       ? payload.outputRmsR
       : (typeof payload.outputRms === 'number' ? payload.outputRms : 0),
     activeVoices: typeof payload.activeVoices === 'number' ? payload.activeVoices : 0,
+    processBlockUs: typeof payload.processBlockUs === 'number' ? payload.processBlockUs : 0,
+    dspCpuLoadPercent: typeof payload.dspCpuLoadPercent === 'number' ? payload.dspCpuLoadPercent : 0,
+    deadlineOverrunCount: typeof payload.deadlineOverrunCount === 'number' ? payload.deadlineOverrunCount : 0,
     presets,
     activePreset: safeActive,
     presetCount: presets.length,

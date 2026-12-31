@@ -1150,6 +1150,9 @@ void PluginEditor::emitWebTelemetry()
     payload->setProperty ("outputRmsL", audioProcessor.outLevelL.load (std::memory_order_relaxed));
     payload->setProperty ("outputRmsR", audioProcessor.outLevelR.load (std::memory_order_relaxed));
     payload->setProperty ("activeVoices", audioProcessor.activeVoices.load (std::memory_order_relaxed));
+    payload->setProperty ("processBlockUs", audioProcessor.telemetry.processBlockDurationUs.load (std::memory_order_relaxed));
+    payload->setProperty ("dspCpuLoadPercent", audioProcessor.telemetry.dspCpuLoadPercent.load (std::memory_order_relaxed));
+    payload->setProperty ("deadlineOverrunCount", static_cast<juce::int64> (audioProcessor.telemetry.deadlineOverrunCount.load (std::memory_order_relaxed)));
     payload->setProperty ("presetIndex", currentPresetIdx);
     payload->setProperty ("initMode", webInitMode);
     const uint32_t accentArgb = webInitMode
