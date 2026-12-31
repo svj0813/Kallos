@@ -175,6 +175,14 @@ public:
         bpFilterR.setResonance (0.90f);
     }
 
+    void reset()
+    {
+        b0L = b1L = b2L = 0.0f;
+        b0R = b1R = b2R = 0.0f;
+        bpFilterL.reset();
+        bpFilterR.reset();
+    }
+
     inline void processSample (float& outL, float& outR, float brightness, float amount) noexcept
     {
         if (amount <= 0.001f)
