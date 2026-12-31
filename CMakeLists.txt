@@ -82,6 +82,7 @@ target_sources(Kallos
         Source/DSP/AmbientArpEngine.h
         Source/DSP/WavetableOsc.h
         Source/DSP/ModFilterEngine.h
+        Source/DSP/EngineSlot.h
         Source/DSP/PresetBank.h
         Source/DSP/SetlistManager.h
 )
