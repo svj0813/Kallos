@@ -107,3 +107,8 @@ target_link_libraries(Kallos
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags
 )
+
+# Custom standalone application: requests a 512-sample audio device buffer at
+# startup so Linux (PipeWire/ALSA) and mobile never starve (GitHub Issue #2).
+target_sources (Kallos_Standalone PRIVATE Source/StandaloneApp.cpp)
+target_compile_definitions (Kallos_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP)

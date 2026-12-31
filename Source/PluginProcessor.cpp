@@ -78,6 +78,21 @@ inline float softKneeSafetyLimit (float x) noexcept
     const float limited = kSafetyKnee + range * std::tanh ((ax - kSafetyKnee) / range);
     return std::copysign (limited, x);
 }
+
+// Linear downsampling helper: reconstruct the continuous host input at a
+// fractional position (host samples, relative to the current block) using linear
+// interpolation. Used to feed the locked 24 kHz engine from the host buffer.
+// Data-independent, no allocation.
+inline float readInputLinear (const float* src, double relPos, int numSamples) noexcept
+{
+    if (src == nullptr || numSamples <= 1)
+        return 0.0f;
+    const double p = juce::jlimit (0.0, static_cast<double> (numSamples - 1), relPos);
+    const int i0 = static_cast<int> (std::floor (p));
+    const int i1 = juce::jmin (numSamples - 1, i0 + 1);
+    const float frac = static_cast<float> (p - static_cast<double> (i0));
+    return src[static_cast<size_t> (i0)] * (1.0f - frac) + src[static_cast<size_t> (i1)] * frac;
+}
 }
 
 KallosAudioProcessor::KallosAudioProcessor()
@@ -298,22 +313,33 @@ void KallosAudioProcessor::changeProgramName (int, const juce::String&) {}
 
 void KallosAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    currentSampleRate = sampleRate;
+    currentSampleRate = sampleRate; // host rate; only used for the engine->host resampler
 
+    // Pre-allocate the engine->host resampler ring. Needs to hold one host block
+    // of internal samples plus the 32-sample engine chunk lookahead, so the
+    // write/read lead never wraps over unread data. Allocated once here, never
+    // on the audio thread.
+    ringCapacity = juce::jmax (2048, static_cast<int> (samplesPerBlock) * 2 + kEngineBlockSize + 128);
+    internalRingL.assign (static_cast<size_t> (ringCapacity), 0.0f);
+    internalRingR.assign (static_cast<size_t> (ringCapacity), 0.0f);
+    resamplerPosition = 0.0;
+    engineWriteIndex = 0;
+
+    // The DSP engine runs at a locked 24 kHz regardless of the host sample rate.
     juce::dsp::ProcessSpec spec;
-    spec.sampleRate = sampleRate;
-    spec.maximumBlockSize = static_cast<juce::uint32> (samplesPerBlock);
+    spec.sampleRate = kEngineSampleRate;
+    spec.maximumBlockSize = static_cast<juce::uint32> (kEngineBlockSize);
     spec.numChannels = 1;
 
     for (auto& mv : midiVoices)
     {
-        mv.env1Amp.prepare (sampleRate);
-        mv.env2Mod.prepare (sampleRate);
+        mv.env1Amp.prepare (kEngineSampleRate);
+        mv.env2Mod.prepare (kEngineSampleRate);
     }
 
-    lfo1.prepare (sampleRate);
-    lfo2.prepare (sampleRate);
-    mainMultiFilter.prepare (sampleRate);
+    lfo1.prepare (kEngineSampleRate);
+    lfo2.prepare (kEngineSampleRate);
+    mainMultiFilter.prepare (kEngineSampleRate);
 
     dcBlockL.prepare (spec);
     dcBlockR.prepare (spec);
@@ -337,70 +363,70 @@ void KallosAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock
     masterHighStateR = 0.0f;
     oscSideLow = 0.0f;
 
-    int chorusSize = static_cast<int> (sampleRate * 0.05) + 16;
+    int chorusSize = static_cast<int> (kEngineSampleRate * 0.05) + 16;
     chorusBufL.assign (static_cast<size_t> (chorusSize), 0.0f);
     chorusBufR.assign (static_cast<size_t> (chorusSize), 0.0f);
     chorusWriteIdx = 0;
 
-    organicAir.prepare (sampleRate);
-    supermassiveTank.prepare (sampleRate * 0.5);
-    arpEngine.prepare (sampleRate);
+    organicAir.prepare (kEngineSampleRate);
+    supermassiveTank.prepare (kEngineSampleRate);
+    arpEngine.prepare (kEngineSampleRate);
 
     // Per-sample linear ramps. Long enough that macro moves and preset loads
     // do not staircase the filter, the tank, or the drone level.
     // Preset-load glides: 150-250 ms so a full patch change blooms instead of snapping.
-    droneLevelSmoothed.reset (sampleRate, kPresetRampSec);
+    droneLevelSmoothed.reset (kEngineSampleRate, kPresetRampSec);
     droneLevelSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("DRONE_LEVEL"));
-    morphXSmoothed.reset (sampleRate, 0.20);
+    morphXSmoothed.reset (kEngineSampleRate, 0.20);
     morphXSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("MORPH_X"));
-    morphYSmoothed.reset (sampleRate, kPresetRampSec);
+    morphYSmoothed.reset (kEngineSampleRate, kPresetRampSec);
     morphYSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("MORPH_Y"));
 
-    masterVolSmoothed.reset (sampleRate, 0.18);
+    masterVolSmoothed.reset (kEngineSampleRate, 0.18);
     masterVolSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("MASTER_VOL"));
-    wetMixSmoothed.reset (sampleRate, kPresetRampSec);
+    wetMixSmoothed.reset (kEngineSampleRate, kPresetRampSec);
     wetMixSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("AMBIENCE_MIX"));
-    shimmerSmoothed.reset (sampleRate, kPresetRampSec);
+    shimmerSmoothed.reset (kEngineSampleRate, kPresetRampSec);
     shimmerSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("SHIMMER_AMT"));
-    decaySmoothed.reset (sampleRate, kPresetRampSec);
+    decaySmoothed.reset (kEngineSampleRate, kPresetRampSec);
     decaySmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("AMBIENCE_DECAY"));
-    spaceWarpSmoothed.reset (sampleRate, kPresetRampSec);
+    spaceWarpSmoothed.reset (kEngineSampleRate, kPresetRampSec);
     spaceWarpSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("SPACE_WARP"));
-    spaceModSmoothed.reset (sampleRate, 0.20);
+    spaceModSmoothed.reset (kEngineSampleRate, 0.20);
     spaceModSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("SPACE_MOD"));
-    spaceDampSmoothed.reset (sampleRate, 0.20);
+    spaceDampSmoothed.reset (kEngineSampleRate, 0.20);
     spaceDampSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("SPACE_DAMP"));
-    airNoiseSmoothed.reset (sampleRate, 0.18);
+    airNoiseSmoothed.reset (kEngineSampleRate, 0.18);
     airNoiseSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("AIR_NOISE"));
 
-    oscAPosSmoothed.reset (sampleRate, kPresetRampSec);
+    oscAPosSmoothed.reset (kEngineSampleRate, kPresetRampSec);
     oscAPosSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("OSC_A_POS"));
-    oscBPosSmoothed.reset (sampleRate, kPresetRampSec);
+    oscBPosSmoothed.reset (kEngineSampleRate, kPresetRampSec);
     oscBPosSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("OSC_B_POS"));
-    oscALevelSmoothed.reset (sampleRate, 0.16);
+    oscALevelSmoothed.reset (kEngineSampleRate, 0.16);
     oscALevelSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("OSC_A_LEVEL"));
-    oscBLevelSmoothed.reset (sampleRate, 0.16);
+    oscBLevelSmoothed.reset (kEngineSampleRate, 0.16);
     oscBLevelSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("OSC_B_LEVEL"));
-    detuneSmoothed.reset (sampleRate, 0.18);
+    detuneSmoothed.reset (kEngineSampleRate, 0.18);
     detuneSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("SYNTH_DETUNE"));
-    stereoWidthSmoothed.reset (sampleRate, 0.18);
+    stereoWidthSmoothed.reset (kEngineSampleRate, 0.18);
     stereoWidthSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("SYNTH_WIDTH"));
-    filterResSmoothed.reset (sampleRate, 0.18);
+    filterResSmoothed.reset (kEngineSampleRate, 0.18);
     filterResSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("SYNTH_RES"));
-    warmDriveSmoothed.reset (sampleRate, 0.18);
+    warmDriveSmoothed.reset (kEngineSampleRate, 0.18);
     warmDriveSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("SYNTH_DRIVE"));
 
-    modWheelSmoothed.reset (sampleRate, 0.06);
+    modWheelSmoothed.reset (kEngineSampleRate, 0.06);
     modWheelSmoothed.setCurrentAndTargetValue (modWheelTarget);
-    expressionSmoothed.reset (sampleRate, 0.06);
+    expressionSmoothed.reset (kEngineSampleRate, 0.06);
     expressionSmoothed.setCurrentAndTargetValue (expressionTarget);
-    oscAWarpSmoothed.reset (sampleRate, 0.18);
+    oscAWarpSmoothed.reset (kEngineSampleRate, 0.18);
     oscAWarpSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("OSC_A_WARP"));
-    filterEnvAmtSmoothed.reset (sampleRate, 0.18);
+    filterEnvAmtSmoothed.reset (kEngineSampleRate, 0.18);
     filterEnvAmtSmoothed.setCurrentAndTargetValue (*apvts.getRawParameterValue ("FILTER_ENV_AMT"));
     for (size_t i = 0; i < numVoices; ++i)
     {
-        voiceLevelSmoothed[i].reset (sampleRate, kPresetRampSec);
+        voiceLevelSmoothed[i].reset (kEngineSampleRate, kPresetRampSec);
         voiceLevelSmoothed[i].setCurrentAndTargetValue (*apvts.getRawParameterValue (kVoiceMixIds[i]));
     }
 
@@ -488,8 +514,8 @@ void KallosAudioProcessor::analyzeIncomingPitch()
     if (energy / static_cast<float> (N) < 0.0004f)
         return;
 
-    int minLag = static_cast<int> (currentSampleRate / 600.0);
-    int maxLag = static_cast<int> (currentSampleRate / 75.0);
+    int minLag = static_cast<int> (kEngineSampleRate / 600.0);
+    int maxLag = static_cast<int> (kEngineSampleRate / 75.0);
     maxLag = juce::jmin (maxLag, N / 2);
 
     float bestCorr = 0.0f;
@@ -528,7 +554,7 @@ void KallosAudioProcessor::analyzeIncomingPitch()
 
     if (bestLag > 0)
     {
-        double detectedHz = currentSampleRate / static_cast<double> (bestLag);
+        double detectedHz = kEngineSampleRate / static_cast<double> (bestLag);
         double midiNote = 69.0 + 12.0 * std::log2 (detectedHz / 440.0);
         int noteClass = (static_cast<int> (std::round (midiNote)) % 12 + 12) % 12;
 
@@ -802,19 +828,21 @@ void KallosAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
     auto* inL  = totalNumInputChannels > 0 ? buffer.getReadPointer (0) : nullptr;
     auto* inR  = totalNumInputChannels > 1 ? buffer.getReadPointer (1) : inL;
-    auto* outL = buffer.getWritePointer (0);
-    auto* outR = totalNumOutputChannels > 1 ? buffer.getWritePointer (1) : outL;
 
-    const float envAttack      = std::exp (-1.0f / (static_cast<float> (currentSampleRate) * 0.015f));
-    const float envRelease     = std::exp (-1.0f / (static_cast<float> (currentSampleRate) * 0.350f));
+    const float envAttack      = std::exp (-1.0f / (static_cast<float> (kEngineSampleRate) * 0.015f));
+    const float envRelease     = std::exp (-1.0f / (static_cast<float> (kEngineSampleRate) * 0.350f));
+
+    // Resampler steps: host <-> locked 24 kHz engine.
+    const double downStep = currentSampleRate / kEngineSampleRate; // host samples per internal sample
+    const double upStep   = kEngineSampleRate / currentSampleRate; // internal samples per host sample
     // Smooth orchestral swells: slow envelope glide and an even slower bank crossfade.
-    const float glideCoeff     = 1.0f - std::exp (-1.0f / (static_cast<float> (currentSampleRate) * kPerformanceGlideSec));
-    const float bankGlideCoeff = 1.0f - std::exp (-1.0f / (static_cast<float> (currentSampleRate) * kDroneBankGlideSec));
-    const float lowTiltCoeff   = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 180.0f / static_cast<float> (currentSampleRate));
-    const float highTiltCoeff  = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 4200.0f / static_cast<float> (currentSampleRate));
-    const float sideBassCoeff  = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 150.0f / static_cast<float> (currentSampleRate));
+    const float glideCoeff     = 1.0f - std::exp (-1.0f / (static_cast<float> (kEngineSampleRate) * kPerformanceGlideSec));
+    const float bankGlideCoeff = 1.0f - std::exp (-1.0f / (static_cast<float> (kEngineSampleRate) * kDroneBankGlideSec));
+    const float lowTiltCoeff   = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 180.0f / static_cast<float> (kEngineSampleRate));
+    const float highTiltCoeff  = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 4200.0f / static_cast<float> (kEngineSampleRate));
+    const float sideBassCoeff  = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 150.0f / static_cast<float> (kEngineSampleRate));
     const int chorusBufSize = static_cast<int> (chorusBufL.size());
-    const double invSr      = 1.0 / currentSampleRate;
+    const double invSr      = kInvEngineSr;
 
     static constexpr std::array<float, unisonCount> unisonOffsets { -1.0f, -0.58f, -0.22f, 0.0f, 0.22f, 0.58f, 1.0f };
     static constexpr std::array<float, unisonCount> unisonPans    { -0.82f, 0.62f, -0.34f, 0.0f, 0.34f, -0.62f, 0.82f };
@@ -828,17 +856,24 @@ void KallosAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     static constexpr std::array<float, maxMidiVoices> midiVoicePanBias
         { -0.065f, 0.055f, -0.040f, 0.030f, -0.020f, 0.045f, -0.055f, 0.035f };
 
-    float lastModPosA = oscAPosBase;
-    float lastModPosB = oscBPosBase;
-    float lastModCut  = morphY;
-
     std::array<float, numVoices> curVoiceWeights {};
 
-    for (int s = 0; s < numSamples; ++s)
+    // ------------------------------------------------------------------
+    // Engine->host linear resampler. The locked 24 kHz engine renders 32-sample
+    // chunks into the pre-allocated ring; this resampler linearly interpolates
+    // from the ring onto each host output sample. Zero audio-thread allocation.
+    auto renderEngineChunk = [&] ()
     {
-        float dryL = inL != nullptr ? inL[s] : 0.0f;
-        float dryR = inR != nullptr ? inR[s] : 0.0f;
-        float monoIn = 0.5f * (dryL + dryR);
+        for (int k = 0; k < kEngineBlockSize; ++k)
+        {
+            // Map this internal sample back to its host-time position and
+            // linearly downsample the host input (engine runs at 24 kHz; host may
+            // run faster or slower). Position is absolute and persists across
+            // blocks via engineWriteIndex / hostTime.
+            const double relHostPos = static_cast<double> (engineWriteIndex) * downStep - hostTime;
+            const float dryL = readInputLinear (inL, relHostPos, numSamples);
+            const float dryR = readInputLinear (inR, relHostPos, numSamples);
+            float monoIn = 0.5f * (dryL + dryR);
 
         if (detectOn)
         {
@@ -1037,7 +1072,7 @@ void KallosAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             }
 
             const float warmHz = 240.0f + 6800.0f * velOpen;
-            const float warmCoeff = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * warmHz / static_cast<float> (currentSampleRate));
+            const float warmCoeff = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * warmHz / static_cast<float> (kEngineSampleRate));
             mv.warmL += warmCoeff * (mL - mv.warmL);
             mv.warmR += warmCoeff * (mR - mv.warmR);
             const float body = 1.0f - velOpen;
@@ -1098,7 +1133,7 @@ void KallosAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         float lfo2C = static_cast<float> (std::cos (chorusLfoPhase * juce::MathConstants<double>::twoPi));
 
         auto readChorusDelay = [&] (const std::vector<float>& buf, float delayMs) {
-            float delaySamples = (delayMs * 0.001f) * static_cast<float> (currentSampleRate);
+            float delaySamples = (delayMs * 0.001f) * static_cast<float> (kEngineSampleRate);
             float readPos = static_cast<float> (chorusWriteIdx) - delaySamples;
             while (readPos < 0.0f) readPos += static_cast<float> (chorusBufSize);
             int idx0 = static_cast<int> (readPos) % chorusBufSize;
@@ -1116,7 +1151,7 @@ void KallosAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
         chorusWriteIdx = (chorusWriteIdx + 1) % chorusBufSize;
 
-        if (s % 4 == 0)
+        if (engineWriteIndex % 4 == 0)
         {
             scopeSamples[static_cast<size_t> (scopeWriteIdx)].store (
                 juce::jlimit (-1.0f, 1.0f, (chorusedL + chorusedR) * 1.15f),
@@ -1142,7 +1177,7 @@ void KallosAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         static float sCurrWetL = 0.0f, sCurrWetR = 0.0f;
         float wetL = 0.0f;
         float wetR = 0.0f;
-        if ((s & 1) == 0)
+        if ((engineWriteIndex & 1) == 0)
         {
             sPrevWetL = sCurrWetL;
             sPrevWetR = sCurrWetR;
@@ -1211,9 +1246,35 @@ void KallosAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             --transitionSamplesRemaining;
         }
 
-        outL[s] = warmSaturate (sumL * 0.92f) * transitionEnv;
-        outR[s] = warmSaturate (sumR * 0.92f) * transitionEnv;
+            const int wslot = (int) (engineWriteIndex % static_cast<int64_t> (ringCapacity));
+            internalRingL[static_cast<size_t> (wslot)] = warmSaturate (sumL * 0.92f) * transitionEnv;
+            internalRingR[static_cast<size_t> (wslot)] = warmSaturate (sumR * 0.92f) * transitionEnv;
+            ++engineWriteIndex;
+        }
+    };
+
+    double pos = resamplerPosition;
+    const double increment = upStep;
+    auto* outL = buffer.getWritePointer (0);
+    auto* outR = totalNumOutputChannels > 1 ? buffer.getWritePointer (1) : outL;
+
+    for (int s = 0; s < numSamples; ++s)
+    {
+        while (engineWriteIndex <= (int64_t) std::floor (pos) + 1)
+            renderEngineChunk();
+
+        const int64_t idx0 = (int64_t) std::floor (pos);
+        const float frac = static_cast<float> (pos - static_cast<double> (idx0));
+        const int s0 = (int) (idx0 % static_cast<int64_t> (ringCapacity));
+        const int s1 = (int) ((idx0 + 1) % static_cast<int64_t> (ringCapacity));
+        outL[s] = internalRingL[static_cast<size_t> (s0)] * (1.0f - frac)
+                + internalRingL[static_cast<size_t> (s1)] * frac;
+        outR[s] = internalRingR[static_cast<size_t> (s0)] * (1.0f - frac)
+                + internalRingR[static_cast<size_t> (s1)] * frac;
+        pos += increment;
     }
+    resamplerPosition = pos;
+    hostTime += static_cast<double> (numSamples);
 
     // Very last audio operation: transparent soft-knee protection for extreme
     // preset morphs. Unity below -6 dBFS, tanh shoulder to a -0.3 dBTP ceiling.

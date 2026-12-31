@@ -6,6 +6,7 @@
 #include "DSP/AmbientArpEngine.h"
 #include <array>
 #include <vector>
+#include <cstdint>
 #include <atomic>
 
 class KallosAudioProcessor : public juce::AudioProcessor,
@@ -113,8 +114,25 @@ private:
         return fmPhase - std::floor (fmPhase);
     }
 
-    double currentSampleRate = 44100.0;
+    double currentSampleRate = 44100.0; // host sample rate (resampler target)
     int lastKeyIndex = -1;
+    float lastModPosA = 0.0f, lastModPosB = 0.0f, lastModCut = 0.0f; // engine telemetry (set per internal sample)
+
+    // Locked internal DSP engine rate. Synthesis, filter, chorus and shimmer FDN
+    // all run at this fixed rate regardless of the host sample rate. Output is
+    // cleanly linearly upsampled to the host buffer in processBlock().
+    static constexpr double kEngineSampleRate = 24000.0;
+    static constexpr double kInvEngineSr      = 1.0 / kEngineSampleRate;
+    static constexpr int    kEngineBlockSize  = 32; // internal vectorization block
+
+    // Linear resampler state: engine (24 kHz) -> host output rate.
+    // All ring-buffer storage is pre-allocated in prepareToPlay(); nothing is
+    // allocated on the audio thread.
+    double resamplerPosition = 0.0; // absolute internal-sample position for next output
+    int64_t engineWriteIndex = 0;   // absolute internal-sample index next to generate
+    int ringCapacity = 2048;        // pre-allocated ring size (set in prepareToPlay)
+    double hostTime = 0.0;          // absolute host-sample time at current block start
+    std::vector<float> internalRingL, internalRingR;
 
     static constexpr size_t numVoices = 6;
     static constexpr size_t unisonCount = 7;
