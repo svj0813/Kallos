@@ -1,292 +1,131 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import orbitalSignature from './assets/orbital-signature.svg';
-import { MorphOrb } from './components/MorphOrb';
+import { useCallback, useMemo, useState } from 'react';
+import { Header, type ViewId } from './components/Header';
+import { MainSynthView } from './components/MainSynthView';
+import { StageView } from './components/StageView';
 import { PresetBrowserView } from './components/PresetBrowserView';
-import { RotaryKnob } from './components/RotaryKnob';
 import { SetlistManagerView } from './components/SetlistManagerView';
 import { SettingsView } from './components/SettingsView';
-import { StageView } from './components/StageView';
-import { TiltPanel } from './components/TiltPanel';
-import { getEngineParam, setEngineParam, subscribeEngineParam } from './juceBridge';
-import { LITE_UI } from './uiMode';
 import {
-  clamp01,
-  DEFAULT_PARAMETERS,
-  formatDecay,
-  formatGain,
-  formatPercent,
-  PARAMETER_IDS,
-  type OnParameterChange,
-  type ParameterId,
-  type ParameterValues,
-} from './parameters';
+  ParameterTouchContext,
+  type ParamTouchInfo,
+} from './components/ParameterFocus';
+import { setEngineParam } from './juceBridge';
+import { clamp01, formatGain, PARAMETER_IDS, type OnParameterChange } from './parameters';
 
-type TabId = 'synth' | 'stage' | 'presets' | 'setlist' | 'settings';
+const PANEL_IDS: Record<ViewId, string> = {
+  main: 'panel-main',
+  stage: 'panel-stage',
+  presets: 'panel-presets',
+  setlist: 'panel-setlist',
+  settings: 'panel-settings',
+};
 
-interface TabDefinition
+const VIEW_IDS: ViewId[] = ['main', 'stage', 'presets', 'setlist', 'settings'];
+
+function initialView (): ViewId
 {
-  id: TabId;
-  label: string;
+  if (typeof window === 'undefined')
+    return 'main';
+  const requested = new URLSearchParams (window.location.search).get ('view');
+  return requested && (VIEW_IDS as string[]).includes (requested)
+    ? requested as ViewId
+    : 'main';
 }
 
-const TABS: TabDefinition[] = [
-  { id: 'synth', label: 'Main Synth' },
-  { id: 'stage', label: 'Stage / Performance' },
-  { id: 'presets', label: 'Preset Browser' },
-  { id: 'setlist', label: 'Setlist Manager' },
-  { id: 'settings', label: 'Settings' },
-];
+const INITIAL_TOUCH: ParamTouchInfo = {
+  paramId: PARAMETER_IDS.outputGain,
+  label: 'OUTPUT GAIN',
+  value: 0.7,
+  formatted: formatGain (0.7),
+};
 
-const MotionTabPill = lazy (() => import ('./components/MotionTabPill'));
-const MotionPage = lazy (() => import ('./components/MotionPage'));
-
-interface KnobConfig
+function ChassisScrew ({ className }: { className: string })
 {
-  paramId: ParameterId;
-  label: string;
-  formatValue: (value: number) => string;
-}
-
-const LEFT_KNOBS: KnobConfig[] = [
-  { paramId: PARAMETER_IDS.wavetablePosition, label: 'Wavetable Position', formatValue: formatPercent },
-  { paramId: PARAMETER_IDS.shimmerMix, label: 'Shimmer Mix', formatValue: formatPercent },
-];
-
-const RIGHT_KNOBS: KnobConfig[] = [
-  { paramId: PARAMETER_IDS.reverbDecay, label: 'Reverb Decay', formatValue: formatDecay },
-  { paramId: PARAMETER_IDS.outputGain, label: 'Output Gain', formatValue: formatGain },
-];
-
-interface MainSynthViewProps
-{
-  parameters: ParameterValues;
-  onParameterChange: OnParameterChange;
-}
-
-function MainSynthView ({ parameters, onParameterChange }: MainSynthViewProps)
-{
-  const renderKnob = (config: KnobConfig) => (
-    <RotaryKnob
-      key={config.paramId}
-      paramId={config.paramId}
-      label={config.label}
-      value={parameters[config.paramId]}
-      resetValue={DEFAULT_PARAMETERS[config.paramId]}
-      formatValue={config.formatValue}
-      onChange={onParameterChange}
-    />
-  );
-
   return (
-    <TiltPanel className="synth-panel" maxTilt={4}>
-      <header className="panel-header">
-        <div>
-          <p className="panel-kicker">01 / ENGINE</p>
-          <h2 className="panel-title">Main Synth</h2>
-        </div>
-        <p className="panel-note">Wavetable morph engine</p>
-      </header>
-
-      <p className="panel-instruction">Drag a knob or the orb. All changes go through onParameterChange.</p>
-
-      <div className="synth-layout">
-        <div className="knob-column left" aria-label="Tone controls">
-          {LEFT_KNOBS.map (renderKnob)}
-        </div>
-
-        <MorphOrb
-          morphX={parameters[PARAMETER_IDS.morphX]}
-          morphY={parameters[PARAMETER_IDS.morphY]}
-          onChange={onParameterChange}
+    <span className={`chassis-screw ${className}`} aria-hidden="true">
+      <svg viewBox="0 0 24 24" focusable="false">
+        <circle cx="12" cy="12" r="10" fill="#262b32" stroke="#4d545f" strokeWidth="1" />
+        <circle cx="12" cy="12" r="8" fill="#14171b" stroke="#08090b" strokeWidth="0.9" />
+        <polygon
+          points="12,6.4 16.8,9.2 16.8,14.8 12,17.6 7.2,14.8 7.2,9.2"
+          fill="#08090b"
+          stroke="#3f454f"
+          strokeWidth="0.7"
         />
-
-        <div className="knob-column right" aria-label="Space and output controls">
-          {RIGHT_KNOBS.map (renderKnob)}
-        </div>
-      </div>
-    </TiltPanel>
+        <circle cx="12" cy="12" r="2.1" fill="#1d2127" stroke="#4b525d" strokeWidth="0.6" />
+        <path
+          d="M5.2 8.4 A8 8 0 0 1 9.8 4.4"
+          stroke="rgba(255,255,255,0.34)"
+          strokeWidth="1"
+          fill="none"
+          strokeLinecap="round"
+        />
+      </svg>
+    </span>
   );
 }
 
-function App ()
+export function App ()
 {
-  const [activeTab, setActiveTab] = useState<TabId> ('synth');
-  const [parameters, setParameters] = useState<ParameterValues> (() =>
-  {
-    const initial = {} as ParameterValues;
-    for (const paramId of Object.values (PARAMETER_IDS))
-      initial[paramId] = getEngineParam (paramId, DEFAULT_PARAMETERS[paramId]);
-    return initial;
-  });
-  const tabRefs = useRef<Array<HTMLButtonElement | null>> ([]);
+  const [activeView, setActiveView] = useState<ViewId> (initialView);
+  const [lastTouch, setLastTouch] = useState<ParamTouchInfo | null> (INITIAL_TOUCH);
 
-  // Subscribe to incoming C++ WebSliderRelay updates (presets, DAW automation, MIDI CC).
-  // JuceSliderState.handleEvent updates local state and notifies subscribers without
-  // re-emitting valueChanged to C++, preventing feedback loops.
-  useEffect (() =>
+  const reportTouch = useCallback ((info: ParamTouchInfo) =>
   {
-    const unsubs = Object.values (PARAMETER_IDS).map (paramId =>
-      subscribeEngineParam (paramId, value =>
-      {
-        const normalised = clamp01 (value);
-        setParameters (previous => (previous[paramId] === normalised ? previous : { ...previous, [paramId]: normalised }));
-      }));
-    return () => { unsubs.forEach (unsub => unsub()); };
+    setLastTouch (info);
   }, []);
 
-  // Single parameter sink for the whole UI.
+  // Single parameter sink for the whole UI. Controls subscribe to their own relay
+  // values via useEngineParam, so moving one knob only touches that parameter.
   const onParameterChange = useCallback<OnParameterChange> ((paramId, value) =>
   {
-    const normalised = clamp01 (value);
-    setParameters (previous => (previous[paramId] === normalised ? previous : { ...previous, [paramId]: normalised }));
-    setEngineParam (paramId, normalised);
+    setEngineParam (paramId, clamp01 (value));
   }, []);
 
-  const selectTab = (index: number) =>
+  // Keep the active view element reference-stable across OLED touch updates so
+  // live readouts only re-render the header, never the whole faceplate.
+  const viewContent = useMemo (() =>
   {
-    const tab = TABS[index];
-    if (! tab)
-      return;
-    setActiveTab (tab.id);
-    tabRefs.current[index]?.focus();
-  };
-
-  const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) =>
-  {
-    const lastIndex = TABS.length - 1;
-    let nextIndex: number | null = null;
-
-    switch (event.key)
+    switch (activeView)
     {
-      case 'ArrowRight':
-        nextIndex = index >= lastIndex ? 0 : index + 1;
-        break;
-      case 'ArrowLeft':
-        nextIndex = index <= 0 ? lastIndex : index - 1;
-        break;
-      case 'Home':
-        nextIndex = 0;
-        break;
-      case 'End':
-        nextIndex = lastIndex;
-        break;
-      default:
-        return;
+      case 'main':
+        return <MainSynthView onChange={onParameterChange} />;
+      case 'stage':
+        return <StageView />;
+      case 'presets':
+        return <PresetBrowserView onParameterChange={onParameterChange} />;
+      case 'setlist':
+        return <SetlistManagerView />;
+      case 'settings':
+        return <SettingsView />;
     }
-
-    event.preventDefault();
-    selectTab (nextIndex);
-  };
-
-  const pageContent = activeTab === 'synth'
-    ? (
-      <MainSynthView
-        parameters={parameters}
-        onParameterChange={onParameterChange}
-      />
-    )
-    : activeTab === 'stage'
-      ? (
-        <StageView
-          parameters={parameters}
-          onParameterChange={onParameterChange}
-        />
-      )
-      : activeTab === 'presets'
-        ? (
-          <PresetBrowserView onParameterChange={onParameterChange} />
-        )
-        : activeTab === 'setlist'
-          ? (
-            <SetlistManagerView />
-          )
-          : (
-            <SettingsView
-              parameters={parameters}
-              onParameterChange={onParameterChange}
-            />
-          );
-  const pageId = `panel-${activeTab}`;
-  const tabId = `tab-${activeTab}`;
+  }, [activeView, onParameterChange]);
 
   return (
-    <div className={`app${LITE_UI ? ' lite' : ''}`} data-ui-mode={LITE_UI ? 'lite' : 'full'}>
-      <header className="top-bar">
-        <div className="brand">
-          <img className="brand-logo" src={orbitalSignature} alt="" draggable={false} />
-          <div className="brand-text">
-            <h1 className="brand-title">KALLOS</h1>
-            <p className="brand-subtitle">AMBIENT SCORING ENGINE</p>
-          </div>
-        </div>
+    <ParameterTouchContext.Provider value={reportTouch}>
+      <div className="app" data-ui-mode="full" data-active-view={activeView}>
+        <ChassisScrew className="screw-tl" />
+        <ChassisScrew className="screw-tr" />
+        <ChassisScrew className="screw-bl" />
+        <ChassisScrew className="screw-br" />
 
-        <nav className="tab-bar" role="tablist" aria-label="Kallos views">
-          {TABS.map ((tab, index) =>
-          {
-            const active = tab.id === activeTab;
-            return (
-              <button
-                key={tab.id}
-                ref={node => { tabRefs.current[index] = node; }}
-                id={`tab-${tab.id}`}
-                type="button"
-                role="tab"
-                className={`tab-button${active ? ' active' : ''}`}
-                aria-selected={active}
-                aria-controls={`panel-${tab.id}`}
-                tabIndex={active ? 0 : -1}
-                onClick={() => setActiveTab (tab.id)}
-                onKeyDown={event => onTabKeyDown (event, index)}
-              >
-                {active && (LITE_UI
-                  ? <span className="tab-pill" />
-                  : (
-                    <Suspense fallback={<span className="tab-pill" />}>
-                      <MotionTabPill />
-                    </Suspense>
-                  ))}
-                <span className="tab-label">{tab.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-      </header>
+        <Header
+          activeView={activeView}
+          onSelectView={setActiveView}
+          lastTouch={lastTouch}
+        />
 
-      <main className="stage">
-        {LITE_UI
-          ? (
-            <section
-              key={activeTab}
-              id={pageId}
-              role="tabpanel"
-              aria-labelledby={tabId}
-              className="page"
-            >
-              {pageContent}
-            </section>
-          )
-          : (
-            <Suspense
-              fallback={(
-                <section
-                  id={pageId}
-                  role="tabpanel"
-                  aria-labelledby={tabId}
-                  className="page"
-                >
-                  {pageContent}
-                </section>
-              )}
-            >
-              <MotionPage pageKey={activeTab} id={pageId} labelledBy={tabId}>
-                {pageContent}
-              </MotionPage>
-            </Suspense>
-          )}
-      </main>
-    </div>
+        <main
+          className="view-shell"
+          id={PANEL_IDS[activeView]}
+          role="tabpanel"
+          aria-labelledby={`tab-${activeView}`}
+        >
+          {viewContent}
+        </main>
+      </div>
+    </ParameterTouchContext.Provider>
   );
 }
 
-export { App };
 export default App;

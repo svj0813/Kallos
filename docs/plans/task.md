@@ -1,51 +1,26 @@
-| id | task | status | notes |
-| --- | --- | --- | --- |
-| halo-ui-1 | Rewrite hardware LookAndFeel, fonts, chassis cache, OLED scope, switches | done | Source/PluginEditor.h/.cpp |
-| halo-ui-2 | Build HaloEngine_Standalone with -j 2 | done | Build passed |
-| halo-warm-1 | Warm cinematic headroom (-9 dB sum, 8.2 kHz master LP, shimmer damping) | done | PluginProcessor.cpp, SupermassiveTank.h |
-| halo-glide-1 | 150-250 ms parameter glides + constant-power preset/key/drone crossfades | done | PluginProcessor.h/.cpp, PluginEditor.cpp |
-| halo-preset-1 | 12 curated presets with category/pack/isPremium metadata | done | Source/DSP/PresetBank.h |
-| halo-verify-1 | Build HaloEngine_Standalone with -j 2 | done | exit 0 |
-| halo-seamless-1 | 400 ms S-curve preset transition + 380 ms preset parameter glides | done | PluginProcessor.h/.cpp, build passed |
-| halo-ui-labels | Tighten silkscreen tracking to 0.09 and widen ENGINE labels to stop ellipsis | done | Source/PluginEditor.h/.cpp |
-| halo-ui-standalone | Native title bar in standalone + AUDIO / MIDI settings button in header | done | Source/PluginEditor.h/.cpp |
-| halo-verify-2 | Build HaloEngine_Standalone with -j 2 | done | exit 0 |
-| halo-ui-window | Remove native title bar toggle; centre standalone window at editor size | done | Source/PluginEditor.cpp |
-| halo-verify-3 | Build HaloEngine_Standalone with -j 2 | done | exit 0 |
-| halo-glide-2 | 550 ms preset duck/bloom envelope + 520 ms preset smoother ramps | done | Source/PluginProcessor.h/.cpp |
-| halo-verify-4 | Build HaloEngine_Standalone with -j 2 | done | exit 0 |
-| halo-glide-3 | 340 ms dip to 0.35 floor + 680 ms preset smoother ramps | done | Source/PluginProcessor.h/.cpp |
-| halo-verify-5 | Build HaloEngine_Standalone with -j 2 | done | exit 0 |
-| halo-ui-modularize-1 | Extract HaloTheme.h and HaloLookAndFeel.h/.cpp from PluginEditor | done | Source/UI/*, CMakeLists.txt, PluginEditor.h |
-| halo-verify-6 | Build HaloEngine_Standalone with -j 2 | done | exit 0 |
-| halo-ui-modularize-2 | Extract MorphPadComponent into Source/UI/MorphPad.h/.cpp | done | CMakeLists.txt, PluginEditor.h |
-| halo-morph-feel-1 | Spring-damped puck ballistics + 20-point luminescent velocity trail at 60 Hz | done | Source/UI/MorphPad.h/.cpp |
-| halo-verify-7 | Build HaloEngine_Standalone with -j 2 | done | exit 0 |
-| halo-ui-polish-1 | Redesign Morph Pad obsidian spectral field, hairline reticle, spline ribbon, machined puck | done | Source/UI/MorphPad.h/.cpp; build exit 0 |
-| halo-ui-polish-2 | Rework Stage footer ARP/CHORD pill strip, macro wells, artwork hierarchy | done | Source/UI/StageView.cpp, FlexPackBrowserComponent.cpp, HaloLookAndFeel.cpp; build exit 0 |
-| halo-ui-polish-3 | Suppress standalone input-muted banner via standalone holder default | done | Source/PluginEditor.cpp; banner hidden before wrapper reads value |
-| halo-verify-8 | Build HaloEngine_Standalone with -j 2 | done | exit 0; standalone linked |
-| halo-dsp-harden-1 | 120 Hz wet-return HP, unison spread, -0.3 dBTP soft-knee safety limiter | done | Source/PluginProcessor.cpp, Source/DSP/SupermassiveTank.h; build exit 0 |
-| halo-state-1 | Harden/verify full APVTS state persistence without clicks | done | Source/PluginProcessor.cpp; copyState/replaceState + version stamp |
-| halo-verify-9 | Build HaloEngine_Standalone + HaloEngine_VST3 with -j 2 | done | exit 0; standalone + VST3 linked |
-| halo-preset-audit-1 | Normalize 12 existing patches for loudness, morph corners, ARP defaults, distinct accents | done | Source/DSP/PresetBank.h; finalizePresetList normalization |
-| halo-preset-add-1 | Add signature patches 13-22 with FACTORY/PRO metadata, all unlocked | done | Source/DSP/PresetBank.h; 22 named patches, 5 FACTORY + 5 PRO new-tier split |
-| halo-preset-ui-1 | Bind per-patch accent to Morph Pad tint and dynamic preset counts | done | Source/PluginEditor.cpp, Source/UI/FlexPackBrowserComponent.cpp; dynamic counts verified |
-| halo-verify-10 | Build Standalone + VST3 with -j 2 after preset expansion | done | exit 0; standalone + VST3 linked; git diff --check clean |
-| halo-webui-scaffold-1 | Scaffold Vite + React + TypeScript WebUI dashboard and bridge | done | WebUI/; 960x620 KALLOS frontend, 60fps XY canvas, macros, presets, dock |
-| halo-web-bridge-1 | Wire JUCE 9 relays, telemetry, preset events, embedded resources | done | Source/PluginEditor.h/.cpp; 8 macros + master + XY + dock relays, telemetry, select/init/save/setActiveTab |
-| halo-web-cmake-1 | Enable juce_gui_extra, JUCE_WEB_BROWSER=1, HaloWebUI binary data | done | CMakeLists.txt; recursive WebUI/dist embedding in HaloWebUIData |
-| halo-web-verify-1 | Build WebUI/dist and both plugin targets with -j 2 | done | npm run build exit 0; Kallos_Standalone + Kallos_VST3 exit 0 |
-| kallos-shell-1 | Build React UI shell: 5 tabs, Rive Morph Orb (OrbMachine, morphX/morphY), 4 vector knobs, motion tilts + page transitions, onParameterChange sink | done | WebUI/src/*, package.json; npm run build + tsc exit 0; headless Firefox render checked; kallos-orb.riv still to be added |
-| kallos-webui-lite-1 | Add static/lite flag bypassing TiltPanel 3D transforms, motion/react transitions, and Rive/WASM loading for WebKitGTK | done | WebUI/src/uiMode.ts, App/TiltPanel/MorphOrb/RiveOrb, styles.css; npm build + Kallos_Standalone build exit 0; lite Firefox loads no motion/Rive chunks or rive.wasm |
-| kallos-stage-1 | Finish Stage / Performance view: DRONE_LEVEL, DRONE_OCTAVE, DRONE_ACTIVE, DRONE_KEY, SWELL_ACTIVE, ARP_MODE, ARP_RATE, ARP_VOICING, ARP_STRUM_MS wired via onParameterChange under lite-mode rules | done | WebUI/src/components/StageView.tsx, App.tsx, styles.css; npm run build exit 0 |
-| kallos-presets-1 | Replace Preset Browser placeholder with lite-mode factory/pro/user browser: search, category filters, active highlight, init/save via JUCE bridge | done | WebUI/src/components/PresetBrowserView.tsx, App.tsx, styles.css; npm run build exit 0; lite Firefox render checked |
-| kallos-setlist-1 | Replace Setlist Manager placeholder with lite-mode setlist ordering/song-switching view wired to native setlist state and JUCE bridge telemetry/native functions | done | WebUI/src/components/SetlistManagerView.tsx, juceBridge.ts, App.tsx, styles.css, Source/PluginEditor.*, Source/DSP/SetlistManager.h; npm run build + Kallos_Standalone build exit 0; lite Firefox render checked |
-| kallos-settings-1 | Replace Settings placeholder with lite-mode settings view wired to TIMBRE/SPACE/CHORUS/DAMP/AIR relays and native audio/MIDI bridge calls (open audio settings, MIDI learn/clear/status) | done | WebUI/src/components/SettingsView.tsx, juceBridge.ts, parameters.ts, App.tsx, styles.css, Source/PluginEditor.*; npm run build + Kallos_Standalone build exit 0; lite Firefox render checked |
-| halo-dsp-issue-1 | Locked 24 kHz internal engine rate, 32-sample block vectorization, linear upsampling to host output, zero audio-thread allocs | done | Source/PluginProcessor.h/.cpp; Kallos + Kallos_Standalone + Kallos_VST3 build -j 2 exit 0 |
-| halo-dsp-issue-2 | Default standalone audio device buffer size to 512 samples at startup (Linux PipeWire/ALSA + mobile) | done | Source/StandaloneApp.cpp + JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP + CMakeLists.txt; Kallos_Standalone build -j 2 exit 0 |
-| issue-1 | Lock internal DSP engine at 24 kHz with 32-sample block vectorization + linear upsampling to host output, zero audio-thread allocations | done | Source/PluginProcessor.h/.cpp; engine + resampler ring pre-allocated; Standalone + VST3 build exit 0 |
-| issue-2 | Default standalone audio device buffer size to 512 samples on startup | done | Source/StandaloneApp.cpp + CMakeLists.txt (JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP); 512-sample buffer at device creation |
-| issue-3 | Dual-engine parallel equal-power crossfade for click-free preset switching | done | Source/DSP/EngineSlot.h, Source/PluginProcessor.h/.cpp, Source/DSP/WavetableOsc.h, CMakeLists.txt; two pre-allocated 24 kHz EngineSlot instances, 200 ms cos/sin crossfade, outgoing slot deactivated after fade, zero audio-thread allocations; Kallos + Kallos_Standalone + Kallos_VST3 build -j 2 exit 0 |
-| kallos-dsp-telemetry-1 | Add lock-free AudioTelemetry DSP profiling (block us, CPU load %%, overruns) to processor and WebUI telemetry state | done | Source/PluginProcessor.h/.cpp, Source/PluginEditor.cpp, WebUI/src/juceBridge.ts |
-| kallos-dsp-tests-1 | Add KallosDspTests CTest offline verification suite (rates, crossfade clicks, limiter, zero-alloc steady state) | done | Source/Tests/KallosDspTests.cpp, CMakeLists.txt; ctest 1/1 passed |
+| Task | Status |
+|------|--------|
+| Redesign App.tsx into 960x620 Nord/Padshop hardware faceplate shell with 4 corner chassis screws + ParameterTouchContext live OLED relay | done |
+| Rewrite Header.tsx as top hardware strip: Kallos emblem + silkscreened badge, 5 illuminated section keys, smoked-glass OLED (preset, voices, CPU meter, live param readout), INIT/SAVE + MASTER dial | done |
+| Rewrite RotaryKnob.tsx as HiDPI canvas Nord-style 21-segment LED encoder (knurled cap, pointer, smoked lens, 270° arc); retain drag/wheel/Shift/keyboard/double-click reset | done |
+| Add HardwareToggle.tsx amber rocker switch and MainSynthView.tsx 3-section faceplate (ENGINE & MORPH 2x2, GRANULAR / ORBITAL FIELD 400x360 + X/Y OLED footer, SPACE & MODULATION 2x2 + DRONE/SWELL/ARP rockers) | done |
+| Rewrite OrbitalMorphPad.tsx Padshop-style granular particle field with cached crosshair grid, volumetric orbital core, amber reticle, voice/RMS reactivity | done |
+| Restyle StageView, PresetBrowserView, SetlistManagerView, SettingsView to faceplate/OLED language; preserve all juceBridge bindings and EngineTelemetryCard selectors | done |
+| Rewrite styles.css for brushed gunmetal #121418 faceplate, machined chamfers, hairlines, dense OLED typography, no backdrop-filter/WebGL | done |
+| Verify 5 views at 960x620 visually (Firefox headless) + 80 WebKitGTK WebDriver interaction/layout/DPR/touch checks | done (80/80 passed) |
+| Verify juceBridge.ts, PluginProcessor.cpp/.h untouched | done |
+| Run npm --prefix WebUI run build | done (passed) |
+| Run cmake --build build-release -j2 | done (passed) |
+| Run ctest --test-dir build-release --output-on-failure | done (1/1 passed) |
+| Refinement pass: remove `//` from header subtitle, polish bundled Syne / Plus Jakarta Sans / Space Mono typography | done (subtitle exact `AMBIENT SCORING SYNTH`; Syne 800 / Plus Jakarta Sans 700 / Space Mono 400+700 loaded; WebDriver verified) |
+| Refinement pass: refactor RotaryKnob to cached static body canvas + 60fps rAF exponential lerp + coalesced bridge calls | done (base dataURL unchanged during drag, dynamic layer + ARIA/readout damped, drag/wheel/Shift/keyboard/double-click/OLED touch verified) |
+| Refinement pass: refactor OrbitalMorphPad pointer/drag to local refs + coalesced bridge calls, add parallax starfield, orbital planet, moons | done (150-star twinkle field, baked planet/limb/ring sprites, 3 tilted moons, grid/reticle; drag + OLED footer verified; rAF callback avg 0.83ms / p95 2ms / max 3ms) |
+| Refinement pass: refine deep-space midnight-blue chassis/OLED palette and vivid crimson engaged hardware states | done (tokens `#070b14/#0b1220/#101a2e/#06101a/rgba(148,197,255,0.12)`, nebula ambience; OFF graphite/muted slate + ON ruby gradient/glow verified on Main rockers + Stage toggles + nav tabs + cards) |
+| Refinement pass: replace DRONE OCTAVE knob with VerticalOctaveFader (detents, click jump, drag snap, wheel, readout) | done (1 DRONE_LEVEL knob + fader; 5 aligned detents, click-jump, magnetic drag snap, wheel + keyboard, echo stable, OLED touch + ARIA verified) |
+| Refinement pass: build WebUI, compile release, run CTest, verify 960x620 zero-scroll layout and interactions | done (WebUI build passed; 94/94 WebDriver checks at exact 960x620 viewport across 5 views, zero overflow) |
+| Build three EEVEE studio 3D sprite assets (knob_64.png, fader_cap.png, orbital_loop_48.png) via Blender MCP into WebUI/src/assets/blender/ | done (knob_64.png 96x6144 64f, fader_cap.png 64x40, orbital_loop_48.png 240x11520 48f seamless, verified RGBA/alpha) |
+| Wire sprite assets into RotaryKnob, VerticalOctaveFader (DRONE OCTAVE), and OrbitalMorphPad with useRef + rAF slicing | done (knob 64f drawImage sub-rect in rAF + LED cache retained; fader 64x40 cap img with 40px notch/travel formulas; orbital 48f rAF sub-rect loop variable fps, starfield/dust/reticle preserved) |
+| Verify 960x620 zero-scroll WebUI, run npm --prefix WebUI run build, cmake --build build-release -j2, ctest --test-dir build-release --output-on-failure | done (WebKitGTK 960x620 zero overflow main+stage, knob/fader/orbital sprites loaded + interactive + animated; npm build passed; cmake build passed; ctest 1/1 passed; juceBridge.ts + PluginProcessor.cpp/.h md5 unchanged) |
+| Perf pass: re-render compact ultra-sharp knob_64.png (76x4864, 152px Lanczos) and bg_orbital_36.png (360x7920, seamless 36f cosmic backdrop) via Blender MCP | done (knob_64.png 76x4864 RGBA 64f Lanczos; bg_orbital_36.png 360x7920 RGBA 36f seamless, adjacent frame diff 4.08-4.51, seam 4.41 vs median 4.32; superseded orbital_loop_48.png removed) |
+| Perf pass: strip box-shadow glow animations/filter blur/backdrop-filter; knob CSS backgroundPositionY sprite; single-canvas orbital bg at 24-30fps with cached DPR grid/reticle; refs-only live drag + textContent readouts | done (CSS audit 325 rules: 0 filter/backdrop-filter/keyframes/shadow transitions; knob 76px background-position steps + will-change + cached LED ring; orbital 1 canvas 24-30fps modulated by voices+XY, cached DPR grid/reticle; fader refs/textContent/transform only) |
+| Perf pass: verify 960x620 zero-scroll WebKitGTK, 5 views, telemetry selectors, protected files, npm build, cmake build, ctest | done (30/30 WebKitGTK checks: all 5 views exact 960x620 zero overflow, 76px knob snap, orbital ~27-28fps, telemetry 4 selectors, CSS audit clean; npm build passed; cmake build passed; ctest 1/1 passed; protected md5s unchanged) |

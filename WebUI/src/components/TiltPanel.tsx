@@ -1,5 +1,4 @@
-import { lazy, Suspense, type ReactNode } from 'react';
-import { LITE_UI } from '../uiMode';
+import type { ReactNode } from 'react';
 
 export interface TiltPanelProps
 {
@@ -9,29 +8,16 @@ export interface TiltPanelProps
   perspective?: number;
 }
 
-const AnimatedTiltPanel = lazy (() => import ('./AnimatedTiltPanel'));
-
-function StaticTiltPanel ({ children, className = '' }: TiltPanelProps)
+/**
+ * Panel shell. The previous pointer-driven 3D tilt forced a live perspective
+ * layer over the whole WebView and was a major source of WebKitGTK lag, so the
+ * shell is now a flat composited panel. Page/scope/knob motion lives in CSS.
+ */
+export function TiltPanel ({ children, className = '' }: TiltPanelProps)
 {
   return (
     <div className={`tilt-panel ${className}`}>
       {children}
     </div>
-  );
-}
-
-/**
- * Panel shell. In lite mode this renders a plain div with no 3D transforms;
- * full mode lazily loads the motion/react pointer tilt implementation.
- */
-export function TiltPanel (props: TiltPanelProps)
-{
-  if (LITE_UI)
-    return <StaticTiltPanel {...props} />;
-
-  return (
-    <Suspense fallback={<StaticTiltPanel {...props} />}>
-      <AnimatedTiltPanel {...props} />
-    </Suspense>
   );
 }
