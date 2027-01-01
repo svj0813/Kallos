@@ -347,6 +347,7 @@ void KallosAudioProcessor::analyzeIncomingPitch()
 
 void KallosAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages)
 {
+    buffer.clear();
     const auto blockStart = std::chrono::steady_clock::now();
     juce::ScopedNoDenormals noDenormals;
     auto totalNumInputChannels  = getTotalNumInputChannels();

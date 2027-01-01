@@ -17,7 +17,7 @@
 // ==============================================================================
 
 // Default standalone audio device buffer size at startup (samples).
-static constexpr int kDefaultStandaloneBufferSize = 512;
+static constexpr int kDefaultStandaloneBufferSize = 1024;
 
 namespace
 {
@@ -75,15 +75,45 @@ public:
         // mobile backends don't open with a tiny buffer that starves the audio
         // thread. Only the buffer size is overridden; sample rate and channel
         // layout fall back to the device defaults (or previously-saved state).
-        juce::AudioDeviceManager::AudioDeviceSetup setup;
-        setup.bufferSize = kDefaultStandaloneBufferSize;
+        const juce::Array<juce::StandalonePluginHolder::PluginInOuts> synthOnlyChannels { { 0, 2 } };
 
-        return std::make_unique<juce::StandalonePluginHolder> (appProperties.getUserSettings(),
-                                                               false,
-                                                               juce::String{},
-                                                               &setup,
-                                                               channelConfig,
-                                                               autoOpenMidiDevices);
+        juce::AudioDeviceManager::AudioDeviceSetup setup;
+        setup.sampleRate = 48000.0;
+        setup.bufferSize = kDefaultStandaloneBufferSize;
+        setup.useDefaultInputChannels = false;
+        setup.inputChannels.clear();
+        setup.useDefaultOutputChannels = true;
+
+        auto holder = std::make_unique<juce::StandalonePluginHolder> (appProperties.getUserSettings(),
+                                                                      false,
+                                                                      juce::String{},
+                                                                      &setup,
+                                                                      synthOnlyChannels,
+                                                                      autoOpenMidiDevices);
+
+        if (auto* currentType = holder->deviceManager.getCurrentDeviceTypeObject())
+        {
+            currentType->scanForDevices();
+            const auto outNames = currentType->getDeviceNames (false);
+            const int pwIdx = outNames.indexOf ("PipeWire Sound Server");
+            const int defaultIdx = pwIdx >= 0 ? pwIdx : juce::jmax (0, currentType->getDefaultDeviceIndex (false));
+            auto currentSetup = holder->deviceManager.getAudioDeviceSetup();
+            if (outNames.size() > 0)
+            {
+                currentSetup.outputDeviceName = outNames[defaultIdx];
+                currentSetup.inputDeviceName.clear();
+                currentSetup.sampleRate = 48000.0;
+                currentSetup.bufferSize = kDefaultStandaloneBufferSize;
+                currentSetup.useDefaultInputChannels = false;
+                currentSetup.inputChannels.clear();
+                currentSetup.useDefaultOutputChannels = false;
+                currentSetup.outputChannels.clear();
+                currentSetup.outputChannels.setRange (0, 2, true);
+                holder->deviceManager.setAudioDeviceSetup (currentSetup, true);
+            }
+        }
+        holder->getMuteInputValue().setValue (true);
+        return holder;
     }
 
     void initialise (const juce::String&) override
